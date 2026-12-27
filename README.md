@@ -94,6 +94,7 @@ Run the classifier with the same image and mounts:
 docker run --rm --gpus all \
   -v "$PWD/data:/workspace/data:ro" \
   -v "$PWD/runs/classifier:/workspace/checkpoints" \
+  -v "$PWD/runs/results:/workspace/results" \
   robotfaultforge:latest \
   bash scripts/train_robot_fault_classifier.sh
 ```

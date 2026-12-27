@@ -45,8 +45,14 @@ if __name__ == '__main__':
     wandb.init(project="MetaIndux-TS", tags=['all'], config=args )
     train_loop = 1
     torch_seed(3)
-    args.model_path =  'weights/' + args.model_name + '_' + args.dataset + '_' + str(args.window_size) + '.pth'
-    args.syndata_path =  './weights/syn_data/syn_'+ args.dataset+'_'+args.model_name + '_' + str(args.window_size) + args.sample_type +'.npz'
+    weights_dir = Path(__file__).resolve().parent / 'weights'
+    args.model_path = str(weights_dir / (
+        args.model_name + '_' + args.dataset + '_' + str(args.window_size) + '.pth'
+    ))
+    args.syndata_path = str(weights_dir / 'syn_data' / (
+        'syn_' + args.dataset + '_' + args.model_name + '_' +
+        str(args.window_size) + args.sample_type + '.npz'
+    ))
 
     scaler = None
     if args.dataset == 'robot_fault':

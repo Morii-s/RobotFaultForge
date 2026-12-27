@@ -31,8 +31,14 @@ def train(args, train_data, train_label):
     best_loss = 9999
     condition_dim = train_label.shape[-1]
 
-    train_dataset = TensorDataset(train_data.permute(0,2,1).to(device), train_label.to(device))
-    dataloader= DataLoader(dataset=train_dataset, batch_size=256, shuffle=True)
+    train_dataset = TensorDataset(train_data.permute(0, 2, 1).contiguous(), train_label)
+    device_type = torch.device(device).type
+    dataloader = DataLoader(
+        dataset=train_dataset,
+        batch_size=int(getattr(args, 'batch_size', 256)),
+        shuffle=True,
+        pin_memory=device_type == 'cuda',
+    )
     
     # model setup
     if args.model_name == 'DiffUnet': 
@@ -75,10 +81,9 @@ def train(args, train_data, train_label):
             loss_list=[]
             for images, labels in tqdmDataLoader:
                 # train
-                b = images.shape[0]
                 optimizer.zero_grad()
-                x_0 = images.to(device)
-                labels = labels.to(device)
+                x_0 = images.to(device, non_blocking=device_type == 'cuda')
+                labels = labels.to(device, non_blocking=device_type == 'cuda')
                 loss = trainer(x_0, classes = labels).sum()
                 loss_list.append(loss.item())
                 loss.backward()
@@ -106,6 +111,7 @@ def sample(args, train_label=None, scaler=None):
         train_label = datasets.get_label_slice(train_data)        
     condition_dim = train_label.shape[-1]
     device = args.device
+    device_type = torch.device(device).type
     # load model and evaluate
     with torch.no_grad():
         if args.model_name == 'DiffUnet': 
@@ -126,7 +132,7 @@ def sample(args, train_label=None, scaler=None):
             net_model = diff_CSDI(inputdim=14)
         if args.model_name == 'dit': 
             net_model = DiT(input_size=args.input_size,hidden_size=128, num_heads=1).to(device)                               
-        ckpt = torch.load(args.model_path)
+        ckpt = torch.load(args.model_path, map_location=device)
         net_model.load_state_dict(ckpt)
         print("model load weight done.")
         net_model.eval()
@@ -141,12 +147,19 @@ def sample(args, train_label=None, scaler=None):
         ).to(device)
         # Sampled from standard normal distribution
         start_time = time.time()
-        sampledata = diffusion.sample(classes = train_label.to(device)).permute(0,2,1)
+        batch_size = int(getattr(args, 'batch_size', 256))
+        generated_batches = []
+        for start in range(0, len(train_label), batch_size):
+            labels_batch = train_label[start:start + batch_size].to(
+                device, non_blocking=device_type == 'cuda'
+            )
+            generated = diffusion.sample(classes=labels_batch).permute(0, 2, 1)
+            generated_batches.append(generated.cpu().numpy())
+        sampledata = np.concatenate(generated_batches, axis=0)
         end_time = time.time()
         elapsed_time = end_time - start_time
         print(f"经过的时间: {elapsed_time} 秒")
-        
-        sampledata = sampledata.cpu().numpy()
+
         if scaler is not None:
             sampledata = inverse_scale_values(sampledata, scaler)
         os.makedirs(os.path.dirname(args.syndata_path) or '.', exist_ok=True)
