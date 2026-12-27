@@ -1,4 +1,9 @@
-from data_provider.data_loader import Dataset_ETT_hour, Dataset_ETT_minute, Dataset_Custom
+from data_provider.data_loader import (
+    Dataset_ETT_hour,
+    Dataset_ETT_minute,
+    Dataset_Custom,
+    Dataset_FaultCSV,
+)
 
 
 from torch.utils.data import DataLoader
@@ -10,7 +15,8 @@ data_dict = {
     'ETTm2': Dataset_ETT_minute,
     'ECL': Dataset_Custom,
     'traffic': Dataset_Custom,
-    'weather': Dataset_Custom
+    'weather': Dataset_Custom,
+    'fault': Dataset_FaultCSV,
 }
 
 
@@ -33,6 +39,8 @@ def data_provider(args, flag):
         batch_size = args.batch_size  
         freq = args.freq
 
+    loader_workers = 0 if args.data == 'fault' else args.num_workers
+
     if args.task_name == 'anomaly_detection':
         drop_last = False
         data_set = Data(
@@ -45,24 +53,39 @@ def data_provider(args, flag):
             data_set,
             batch_size=batch_size,
             shuffle=shuffle_flag,
-            num_workers=args.num_workers,
+            num_workers=loader_workers,
             drop_last=drop_last)
         return data_set, data_loader
     elif args.task_name == 'classification':
         drop_last = False
-        data_set = Data(
-            root_path=args.root_path,
-            flag=flag,
-        )
+        if args.data == 'fault':
+            data_set = Data(
+                root_path=args.root_path,
+                flag=flag,
+                size=[args.seq_len, args.label_len, args.pred_len],
+                window_stride=getattr(args, 'window_stride', 16),
+                scale=True,
+            )
+        else:
+            data_set = Data(
+                root_path=args.root_path,
+                flag=flag,
+                data_path=args.data_path,
+                size=[args.seq_len, args.label_len, args.pred_len],
+                features=args.features,
+                target=args.target,
+                timeenc=timeenc,
+                freq=freq,
+                seasonal_patterns=args.seasonal_patterns,
+                percent=percent
+            )
         print(flag, len(data_set))
         data_loader = DataLoader(
             data_set,
             batch_size=batch_size,
             shuffle=shuffle_flag,
-            num_workers=args.num_workers,
-            drop_last=drop_last,
-            collate_fn=lambda x: collate_fn(x, max_len=args.seq_len)
-        )
+            num_workers=loader_workers,
+            drop_last=drop_last)
         return data_set, data_loader
     else:
         if args.data == 'm4':
@@ -85,6 +108,6 @@ def data_provider(args, flag):
             data_set,
             batch_size=batch_size,
             shuffle=shuffle_flag,
-            num_workers=args.num_workers,
+            num_workers=loader_workers,
             drop_last=drop_last)
         return data_set, data_loader

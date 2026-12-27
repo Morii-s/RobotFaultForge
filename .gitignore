@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.vscode/
+results/
+test_results/
+checkpoints/
+MetaIndux-TS/weights/
+data/*.csv
+MetaIndux-TS/data/train_*.txt
+MetaIndux-TS/data/test_*.txt
+MetaIndux-TS/data/RUL_*.txt

@@ -3,6 +3,7 @@ import os
 import torch
 
 from exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from exp.exp_classification import Exp_Classification
 
 
 
@@ -62,6 +63,7 @@ parser.add_argument('--seasonal_patterns', type=str, default='Monthly', help='su
 parser.add_argument('--enc_in', type=int, default=7, help='encoder input size')
 parser.add_argument('--dec_in', type=int, default=7, help='decoder input size')
 parser.add_argument('--c_out', type=int, default=7, help='output size')
+parser.add_argument('--num_class', type=int, default=None, help='number of classes for classification')
 parser.add_argument('--d_model', type=int, default=512, help='dimension of model')
 parser.add_argument('--n_heads', type=int, default=8, help='num of heads')
 parser.add_argument('--moving_avg', type=int, default=25, help='window size of moving average')
@@ -78,6 +80,8 @@ parser.add_argument('--num_workers', type=int, default=10, help='data loader num
 parser.add_argument('--itr', type=int, default=1, help='experiments times')
 parser.add_argument('--train_epochs', type=int, default=100, help='train epochs')
 parser.add_argument('--batch_size', type=int, default=32, help='batch size of train input data')
+parser.add_argument('--window_stride', type=int, default=16,
+                    help='stride between classification windows')
 parser.add_argument('--patience', type=int, default=3, help='early stopping patience')
 parser.add_argument('--learning_rate', type=float, default=0.0001, help='optimizer learning rate')
 parser.add_argument('--des', type=str, default='test', help='exp description')
@@ -88,6 +92,7 @@ parser.add_argument('--decay_fac', type=float, default=0.75)
 
 # GPU
 parser.add_argument('--use_gpu', type=bool, default=True, help='use gpu')
+parser.add_argument('--use_mps', action='store_true', help='use Apple MPS backend when CUDA is unavailable', default=False)
 parser.add_argument('--gpu', type=int, default=0, help='gpu')
 parser.add_argument('--use_multi_gpu', action='store_true', help='use multiple gpus', default=False)
 parser.add_argument('--devices', type=str, default='0,1,2,3', help='device ids of multile gpus')
@@ -113,8 +118,30 @@ parser.add_argument('--m', type=int, default=3, help='Number of levels for the s
 parser.add_argument('--kernel_size', default=None, help='Specify the length of randomly initialized wavelets (if not None)')
 parser.add_argument('--patch_configs', type=str, default=None,
                     help='Patch configuration for each wavelet level. Format: "patch_size,stride;patch_size,stride;..." Example: "16,8;12,6;8,4"')
+parser.add_argument('--num_heads', type=int, default=8,
+                    help='attention heads used only when cross_scale_mode=attention')
+parser.add_argument('--cross_scale_mode', type=str, choices=['linear', 'attention'], default='attention',
+                    help='cross-wavelet fusion: attention by default, or lightweight linear mixing')
+parser.add_argument('--patch_relation_mode', type=str, choices=['local_conv', 'none'], default='local_conv',
+                    help='patch relation module: local depthwise convolution or disabled')
+parser.add_argument('--patch_kernel_size', type=int, default=3,
+                    help='odd kernel size for local patch relation modeling')
+parser.add_argument('--granularity_mode', type=str, choices=['adaptive', 'fixed'], default='adaptive',
+                    help='multi-granularity patch branches or the fixed single-patch baseline')
+parser.add_argument('--granularity_configs', type=str, default=None,
+                    help='candidate patch_size,stride pairs, e.g. "8,4;16,8;24,12"')
 
 args = parser.parse_args()
+if args.task_name == 'classification' and args.data == 'fault':
+    # The fault CSVs contain six torque and six current channels and use
+    # four independent fault indicators for multi-label supervision.
+    args.enc_in = 12
+    args.dec_in = 12
+    args.c_out = 12
+    args.number_variable = 12
+    args.num_class = 4
+    if args.root_path == './data/raw_data/ETTh1/':
+        args.root_path = './data'
 args.use_gpu = True if torch.cuda.is_available() and args.use_gpu else False
 
 if args.use_gpu and args.use_multi_gpu:
@@ -130,6 +157,8 @@ print(args)
 
 if args.task_name == 'long_term_forecast':
     Exp = Exp_Long_Term_Forecast
+elif args.task_name == 'classification':
+    Exp = Exp_Classification
 
 if args.is_training:
     mses = []
@@ -141,7 +170,7 @@ if args.is_training:
 
     for ii in range(args.itr):
         # setting record of experiments
-        setting = '{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_nh{}_fc{}_eb{}_dt{}_{}'.format(
+        setting = '{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_nh{}_fc{}_eb{}_xsm{}_prm{}_pk{}_gm{}_dt{}_{}'.format(
             args.task_name,
             args.model_id,
             args.model,
@@ -154,6 +183,10 @@ if args.is_training:
             args.n_heads,
             args.factor,
             args.embed,
+            args.cross_scale_mode,
+            args.patch_relation_mode,
+            args.patch_kernel_size,
+            args.granularity_mode,
             args.des, ii)
         
         path = os.path.join(args.checkpoints, setting)
@@ -167,43 +200,50 @@ if args.is_training:
        
         print('>>>>>>>start training : {}>>>>>>>>>>>>>>>>>>>>>>>>>>'.format(setting))
         exp.train(setting)
-
-        print('>>>>>>>testing : {}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'.format(setting))
-
-        best_model_path = path + '/' + 'checkpoint.pth'
-        exp.model.load_state_dict(torch.load(best_model_path))
        
         if args.task_name == 'long_term_forecast':
+            print('>>>>>>>testing : {}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'.format(setting))
+            best_model_path = path + '/' + 'checkpoint.pth'
+            exp.model.load_state_dict(torch.load(best_model_path))
             mse, mae = exp.test(setting)
             mses.append(mse)
             maes.append(mae)
             torch.cuda.empty_cache()
+        elif args.task_name == 'classification':
+            print('>>>>>>>testing : {}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'.format(setting))
+            best_model_path = path + '/' + 'checkpoint.pth'
+            exp.model.load_state_dict(torch.load(best_model_path, map_location=exp.device))
+            exp.test(setting)
+            torch.cuda.empty_cache()
             
        
     
-    print('mse_means: ', np.array(mses),'mean: ', np.mean(np.array(mses)))
-    print('mae_means: ', np.array(maes),'mean: ', np.mean(np.array(maes)))
+    if args.task_name == 'long_term_forecast':
+        print('mse_means: ', np.array(mses),'mean: ', np.mean(np.array(mses)))
+        print('mae_means: ', np.array(maes),'mean: ', np.mean(np.array(maes)))
+    elif args.task_name == 'classification':
+        print('classification run completed')
    
 else:
     ii = 0
-    setting = '{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_nh{}_el{}_dl{}_df{}_fc{}_eb{}_dt{}_{}_{}'.format(
-        args.task_name,
-        args.model_id,
-        args.model,
-        args.data,
-        args.features,
-        args.seq_len,
-        args.label_len,
-        args.pred_len,
-        args.d_model,
-        args.n_heads,
-        args.e_layers,
-        args.d_layers,
-        args.d_ff,
-        args.factor,
-        args.embed,
-        args.distil,
-        args.des, ii)
+    setting = '{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_nh{}_fc{}_eb{}_xsm{}_prm{}_pk{}_gm{}_dt{}_{}'.format(
+            args.task_name,
+            args.model_id,
+            args.model,
+            args.data,
+            args.features,
+            args.seq_len,
+            args.label_len,
+            args.pred_len,
+            args.d_model,
+            args.n_heads,
+            args.factor,
+            args.embed,
+            args.cross_scale_mode,
+            args.patch_relation_mode,
+            args.patch_kernel_size,
+            args.granularity_mode,
+            args.des, ii)
 
  
     exp = Exp(args)  # set experiments

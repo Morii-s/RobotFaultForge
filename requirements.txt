@@ -1,9 +1,9 @@
 torch
 numpy
 pandas
-pywt
+PyWavelets
 einops
 matplotlib
 tqdm
-scikit_learn
+scikit-learn
 statsmodels

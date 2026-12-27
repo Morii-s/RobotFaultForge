@@ -10,6 +10,7 @@ from utils.timefeatures import time_features
 import warnings
 from tqdm import tqdm
 from joblib import Parallel, delayed
+from fault_data import FAULT_LABELS
 
 warnings.filterwarnings('ignore')
 
@@ -109,6 +110,94 @@ class Dataset_ETT_hour(Dataset):
 
     def inverse_transform(self, data):
         return self.scaler.inverse_transform(data)
+
+
+class Dataset_FaultCSV(Dataset):
+    """Windowed robot signals with file-level multi-label fault annotations."""
+
+    FILE_LABELS = FAULT_LABELS
+
+    def __init__(self, root_path, flag='train', size=None, window_stride=16,
+                 train_ratio=0.7, val_ratio=0.15, scale=True, **kwargs):
+        if flag not in {'train', 'val', 'test'}:
+            raise ValueError('flag must be train, val, or test')
+        if size is None:
+            self.seq_len = 48
+        else:
+            self.seq_len = int(size[0])
+        self.window_stride = max(1, int(window_stride))
+        self.flag = flag
+        self.root_path = root_path
+        self.scale = scale
+        self.train_ratio = float(train_ratio)
+        self.val_ratio = float(val_ratio)
+        self.data_x = []
+        self.labels = []
+        self._read_data()
+
+        if not self.data_x:
+            raise ValueError('no fault CSV files were found under {}'.format(root_path))
+        self.data_x = np.concatenate(self.data_x, axis=0).astype(np.float32)
+        self.labels = np.concatenate(self.labels, axis=0).astype(np.float32)
+
+    def _read_data(self):
+        csv_paths = [
+            os.path.join(self.root_path, name)
+            for name in self.FILE_LABELS
+            if os.path.isfile(os.path.join(self.root_path, name))
+        ]
+        if not csv_paths:
+            return
+
+        train_chunks = []
+        for path in csv_paths:
+            frame = pd.read_csv(path)
+            values = frame.to_numpy(dtype=np.float32)
+            split_start = 0.0
+            split_end = 1.0
+            if self.flag == 'train':
+                split_end = self.train_ratio
+            elif self.flag == 'val':
+                split_start = self.train_ratio
+                split_end = self.train_ratio + self.val_ratio
+            else:
+                split_start = self.train_ratio + self.val_ratio
+
+            start = int(len(values) * split_start)
+            end = int(len(values) * split_end)
+            segment = values[start:end]
+            if len(segment) <= self.seq_len:
+                continue
+
+            if self.scale:
+                train_end = int(len(values) * self.train_ratio)
+                train_chunks.append(values[:train_end])
+
+            starts = np.arange(
+                0,
+                len(segment) - self.seq_len + 1,
+                self.window_stride,
+                dtype=np.int64,
+            )
+            windows = np.stack([segment[i:i + self.seq_len] for i in starts])
+            label = np.asarray(self.FILE_LABELS[os.path.basename(path)], dtype=np.float32)
+            labels = np.repeat(label[None, :], len(windows), axis=0)
+            self.data_x.append(windows)
+            self.labels.append(labels)
+
+        if self.scale and train_chunks:
+            train_values = np.concatenate(train_chunks, axis=0)
+            mean = train_values.mean(axis=0, keepdims=True)
+            std = train_values.std(axis=0, keepdims=True)
+            std[std < 1e-6] = 1.0
+            for i in range(len(self.data_x)):
+                self.data_x[i] = (self.data_x[i] - mean) / std
+
+    def __getitem__(self, index):
+        return self.data_x[index], self.labels[index]
+
+    def __len__(self):
+        return len(self.data_x)
 
 
 

@@ -27,7 +27,7 @@ class Exp_Long_Term_Forecast(object):
             'FreqMixer': FreqMixer,
         }
 
-        self.device = torch.device('cuda:0')
+        self.device = self._select_device()
         self.model = self._build_model()
         
         self.train_data, self.train_loader = self._get_data(flag='train')
@@ -44,6 +44,16 @@ class Exp_Long_Term_Forecast(object):
         
 
         return model
+
+    def _select_device(self):
+        if self.args.use_gpu and torch.cuda.is_available():
+            device = torch.device('cuda:0')
+        elif getattr(self.args, 'use_mps', False) and hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+            device = torch.device('mps')
+        else:
+            device = torch.device('cpu')
+        print('Use device: {}'.format(device))
+        return device
 
     def _get_data(self, flag):
         data_set, data_loader = data_provider(self.args, flag)
@@ -319,4 +329,3 @@ class Exp_Long_Term_Forecast(object):
         np.save(folder_path + 'true.npy', trues)
 
         return mse, mae
-
