@@ -18,6 +18,12 @@ NUM_WORKERS="${NUM_WORKERS:-0}"
 CROSS_SCALE_MODE="${CROSS_SCALE_MODE:-attention}"
 PATCH_RELATION_MODE="${PATCH_RELATION_MODE:-local_conv}"
 GRANULARITY_MODE="${GRANULARITY_MODE:-adaptive}"
+GENERATED_PATH="${GENERATED_PATH:-}"
+
+EXTRA_ARGS=()
+if [[ -n "$GENERATED_PATH" ]]; then
+  EXTRA_ARGS+=(--generated_path "$GENERATED_PATH")
+fi
 
 cd "$ROOT_DIR"
 exec python run.py \
@@ -43,4 +49,5 @@ exec python run.py \
   --cross_scale_mode "$CROSS_SCALE_MODE" \
   --patch_relation_mode "$PATCH_RELATION_MODE" \
   --granularity_mode "$GRANULARITY_MODE" \
+  "${EXTRA_ARGS[@]}" \
   "$@"

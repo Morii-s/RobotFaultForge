@@ -59,6 +59,30 @@ def inverse_scale_values(values, scaler):
     return values * scaler['scale'] + scaler['min']
 
 
+def load_generated_windows(path, seq_len=48, channels=12):
+    """Load and validate generated windows saved by the diffusion model."""
+    if not os.path.isfile(path):
+        raise FileNotFoundError('generated data file not found: {}'.format(path))
+
+    with np.load(path) as generated:
+        if 'data' not in generated or 'label' not in generated:
+            raise ValueError('generated data must contain data and label arrays')
+
+        values = np.asarray(generated['data'], dtype=np.float32)
+        labels = np.asarray(generated['label'], dtype=np.float32)
+    if values.ndim != 3 or values.shape[1:] != (seq_len, channels):
+        raise ValueError(
+            'generated data must have shape [N, {}, {}], got {}'.format(
+                seq_len, channels, values.shape
+            )
+        )
+    if labels.ndim != 2 or labels.shape != (len(values), 4):
+        raise ValueError(
+            'generated labels must have shape [N, 4], got {}'.format(labels.shape)
+        )
+    return values, labels
+
+
 def load_fault_windows(root_path, seq_len=48, stride=16, flag='train',
                        train_ratio=0.7, val_ratio=0.15, scale='minmax'):
     """Load robot windows and file-derived multi-label conditions.

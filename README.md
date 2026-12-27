@@ -58,6 +58,19 @@ The defaults use 48 step windows, stride 16, a 64 dimensional model, four attent
 D_MODEL=32 N_HEADS=4 EPOCHS=50 bash scripts/train_robot_fault_classifier.sh
 ```
 
+If `GENERATED_PATH` points to a diffusion output `.npz`, its windows and labels are added to the classifier training split. Validation and test keep using the real CSV windows.
+
+```bash
+GENERATED_PATH=MetaIndux-TS/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz \
+  bash scripts/train_robot_fault_classifier.sh
+```
+
+To run the two stages in sequence, use [scripts/run_robot_fault_pipeline.sh](scripts/run_robot_fault_pipeline.sh).
+
+```bash
+bash scripts/run_robot_fault_pipeline.sh
+```
+
 The equivalent direct command is:
 
 ```bash
@@ -93,6 +106,7 @@ Run the classifier with the same image and mounts:
 ```bash
 docker run --rm --gpus all \
   -v "$PWD/data:/workspace/data:ro" \
+  -v "$PWD/runs/generator:/workspace/MetaIndux-TS/weights" \
   -v "$PWD/runs/classifier:/workspace/checkpoints" \
   -v "$PWD/runs/results:/workspace/results" \
   robotfaultforge:latest \

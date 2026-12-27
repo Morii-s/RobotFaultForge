@@ -10,7 +10,7 @@ from utils.timefeatures import time_features
 import warnings
 from tqdm import tqdm
 from joblib import Parallel, delayed
-from fault_data import FAULT_LABELS
+from fault_data import FAULT_LABELS, load_generated_windows
 
 warnings.filterwarnings('ignore')
 
@@ -118,7 +118,8 @@ class Dataset_FaultCSV(Dataset):
     FILE_LABELS = FAULT_LABELS
 
     def __init__(self, root_path, flag='train', size=None, window_stride=16,
-                 train_ratio=0.7, val_ratio=0.15, scale=True, **kwargs):
+                 train_ratio=0.7, val_ratio=0.15, scale=True,
+                 generated_path=None, **kwargs):
         if flag not in {'train', 'val', 'test'}:
             raise ValueError('flag must be train, val, or test')
         if size is None:
@@ -131,6 +132,7 @@ class Dataset_FaultCSV(Dataset):
         self.scale = scale
         self.train_ratio = float(train_ratio)
         self.val_ratio = float(val_ratio)
+        self.generated_path = generated_path
         self.data_x = []
         self.labels = []
         self._read_data()
@@ -184,6 +186,15 @@ class Dataset_FaultCSV(Dataset):
             labels = np.repeat(label[None, :], len(windows), axis=0)
             self.data_x.append(windows)
             self.labels.append(labels)
+
+        if self.flag == 'train' and self.generated_path:
+            generated_values, generated_labels = load_generated_windows(
+                self.generated_path,
+                seq_len=self.seq_len,
+                channels=12,
+            )
+            self.data_x.append(generated_values)
+            self.labels.append(generated_labels)
 
         if self.scale and train_chunks:
             train_values = np.concatenate(train_chunks, axis=0)
