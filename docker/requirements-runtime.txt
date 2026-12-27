@@ -1,0 +1,16 @@
+numpy==1.23.5
+pandas==2.2.3
+scipy==1.14.1
+scikit-learn==1.4.1.post1
+statsmodels
+PyWavelets
+einops==0.8.0
+tqdm==4.66.5
+matplotlib==3.8.3
+seaborn==0.13.2
+wandb
+ema_pytorch==0.7.3
+linear_attention_transformer==0.19.1
+pytorch_lightning==2.2.0.post0
+timm==1.0.11
+tensorflow==2.12.0

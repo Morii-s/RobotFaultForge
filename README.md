@@ -73,3 +73,29 @@ python run.py \
 ```
 
 Raw datasets, generated samples, checkpoints, and caches stay outside the repository commit.
+
+## Run in a container
+
+The Docker image uses PyTorch 2.1.2 with CUDA 12.1 and installs the shared runtime dependencies for both tasks. The CSV files and output directories should be mounted at runtime.
+
+```bash
+docker build -t robotfaultforge:latest .
+docker run --rm --gpus all \
+  -v "$PWD/data:/workspace/data:ro" \
+  -v "$PWD/runs/generator:/workspace/MetaIndux-TS/weights" \
+  -v "$PWD/runs/classifier:/workspace/checkpoints" \
+  robotfaultforge:latest \
+  bash scripts/train_robot_fault_generator.sh
+```
+
+Run the classifier with the same image and mounts:
+
+```bash
+docker run --rm --gpus all \
+  -v "$PWD/data:/workspace/data:ro" \
+  -v "$PWD/runs/classifier:/workspace/checkpoints" \
+  robotfaultforge:latest \
+  bash scripts/train_robot_fault_classifier.sh
+```
+
+On a CPU-only host, remove `--gpus all`. The scripts select the available PyTorch device automatically. NVIDIA GPU containers require the NVIDIA Container Toolkit on the host.
