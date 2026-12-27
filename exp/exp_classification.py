@@ -7,6 +7,7 @@ import torch.nn as nn
 from tqdm import tqdm
 
 from data_provider.data_factory import data_provider
+from fault_data import load_generated_windows
 from models import FreqMixer
 
 warnings.filterwarnings('ignore')
@@ -137,5 +138,40 @@ class Exp_Classification(object):
             flag, logits.shape, labels.shape, metrics))
         return logits, labels
 
+    def _extract_generated(self, setting):
+        generated_values, generated_labels = load_generated_windows(
+            self.args.generated_path,
+            seq_len=self.args.seq_len,
+            channels=self.args.enc_in,
+        )
+        train_set, _ = self._get_data(flag='train')
+        generated_values = train_set.transform_external(generated_values)
+        del train_set
+
+        logits_list = []
+        labels_list = []
+        self.model.eval()
+        batch_size = self.args.batch_size
+        with torch.no_grad():
+            for start in range(0, len(generated_values), batch_size):
+                batch_x = torch.from_numpy(generated_values[start:start + batch_size])
+                batch_labels = torch.from_numpy(generated_labels[start:start + batch_size])
+                logits_list.append(self.model(batch_x.float().to(self.device)).cpu())
+                labels_list.append(batch_labels.float())
+
+        logits = torch.cat(logits_list).numpy()
+        labels = torch.cat(labels_list).numpy()
+        folder_path = os.path.join('./results', setting)
+        os.makedirs(folder_path, exist_ok=True)
+        np.save(os.path.join(folder_path, 'generated_logits.npy'), logits)
+        np.save(os.path.join(folder_path, 'generated_labels.npy'), labels)
+        metrics = self._metrics(torch.from_numpy(logits), torch.from_numpy(labels))
+        print('generated logits shape: {}, labels shape: {}, metrics: {}'.format(
+            logits.shape, labels.shape, metrics))
+        return logits, labels
+
     def test(self, setting, test=1):
-        return self._extract_split(setting, 'test')
+        result = self._extract_split(setting, 'test')
+        if self.args.generated_path:
+            self._extract_generated(setting)
+        return result

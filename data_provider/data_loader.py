@@ -10,7 +10,7 @@ from utils.timefeatures import time_features
 import warnings
 from tqdm import tqdm
 from joblib import Parallel, delayed
-from fault_data import FAULT_LABELS, load_generated_windows
+from fault_data import FAULT_LABELS
 
 warnings.filterwarnings('ignore')
 
@@ -118,8 +118,7 @@ class Dataset_FaultCSV(Dataset):
     FILE_LABELS = FAULT_LABELS
 
     def __init__(self, root_path, flag='train', size=None, window_stride=16,
-                 train_ratio=0.7, val_ratio=0.15, scale=True,
-                 generated_path=None, **kwargs):
+                 train_ratio=0.7, val_ratio=0.15, scale=True, **kwargs):
         if flag not in {'train', 'val', 'test'}:
             raise ValueError('flag must be train, val, or test')
         if size is None:
@@ -132,7 +131,8 @@ class Dataset_FaultCSV(Dataset):
         self.scale = scale
         self.train_ratio = float(train_ratio)
         self.val_ratio = float(val_ratio)
-        self.generated_path = generated_path
+        self.channel_mean = None
+        self.channel_std = None
         self.data_x = []
         self.labels = []
         self._read_data()
@@ -187,22 +187,21 @@ class Dataset_FaultCSV(Dataset):
             self.data_x.append(windows)
             self.labels.append(labels)
 
-        if self.flag == 'train' and self.generated_path:
-            generated_values, generated_labels = load_generated_windows(
-                self.generated_path,
-                seq_len=self.seq_len,
-                channels=12,
-            )
-            self.data_x.append(generated_values)
-            self.labels.append(generated_labels)
-
         if self.scale and train_chunks:
             train_values = np.concatenate(train_chunks, axis=0)
             mean = train_values.mean(axis=0, keepdims=True)
             std = train_values.std(axis=0, keepdims=True)
             std[std < 1e-6] = 1.0
+            self.channel_mean = mean.astype(np.float32)
+            self.channel_std = std.astype(np.float32)
             for i in range(len(self.data_x)):
                 self.data_x[i] = (self.data_x[i] - mean) / std
+
+    def transform_external(self, values):
+        """Apply the training split standardization to external windows."""
+        if not self.scale or self.channel_mean is None or self.channel_std is None:
+            return values.astype(np.float32)
+        return ((values - self.channel_mean) / self.channel_std).astype(np.float32)
 
     def __getitem__(self, index):
         return self.data_x[index], self.labels[index]

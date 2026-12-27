@@ -58,7 +58,7 @@ The defaults use 48 step windows, stride 16, a 64 dimensional model, four attent
 D_MODEL=32 N_HEADS=4 EPOCHS=50 bash scripts/train_robot_fault_classifier.sh
 ```
 
-If `GENERATED_PATH` points to a diffusion output `.npz`, its windows and labels are added to the classifier training split. Validation and test keep using the real CSV windows.
+If `GENERATED_PATH` points to a diffusion output `.npz`, the trained classifier evaluates those generated windows after the real CSV training finishes. The labels saved by the generator are used as evaluation targets. The classifier training split remains the original CSV data.
 
 ```bash
 GENERATED_PATH=MetaIndux-TS/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz \
@@ -109,8 +109,21 @@ docker run --rm --gpus all \
   -v "$PWD/runs/generator:/workspace/MetaIndux-TS/weights" \
   -v "$PWD/runs/classifier:/workspace/checkpoints" \
   -v "$PWD/runs/results:/workspace/results" \
+  -e GENERATED_PATH=/workspace/MetaIndux-TS/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz \
   robotfaultforge:latest \
   bash scripts/train_robot_fault_classifier.sh
+```
+
+The complete container pipeline can run in one container so the generated file is available to the classifier:
+
+```bash
+docker run --rm --gpus all \
+  -v "$PWD/data:/workspace/data:ro" \
+  -v "$PWD/runs/generator:/workspace/MetaIndux-TS/weights" \
+  -v "$PWD/runs/classifier:/workspace/checkpoints" \
+  -v "$PWD/runs/results:/workspace/results" \
+  robotfaultforge:latest \
+  bash scripts/run_robot_fault_pipeline.sh
 ```
 
 On a CPU-only host, remove `--gpus all`. The scripts select the available PyTorch device automatically. NVIDIA GPU containers require the NVIDIA Container Toolkit on the host.

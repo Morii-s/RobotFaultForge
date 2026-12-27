@@ -46,7 +46,7 @@ parser.add_argument('--number_variable', type=int,default=7, help='number of var
 parser.add_argument('--root_path', type=str, default='./data/raw_data/ETTh1/', help='root path of the data file')
 parser.add_argument('--data_path', type=str, default='ETTh1.csv', help='data file')
 parser.add_argument('--generated_path', type=str, default=None,
-                    help='generated .npz windows to augment the fault training split')
+                    help='generated .npz windows to classify after classifier training')
 parser.add_argument('--features', type=str, default='M',
                     help='forecasting task, options:[M, S, MS]; M:multivariate predict multivariate, S:univariate predict univariate, MS:multivariate predict univariate')
 parser.add_argument('--target', type=str, default='OT', help='target feature in S or MS task')
