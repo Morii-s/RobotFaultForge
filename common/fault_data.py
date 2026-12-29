@@ -28,9 +28,15 @@ def _split_bounds(length, flag, train_ratio, val_ratio):
     raise ValueError('flag must be train, val, or test')
 
 
-def _read_files(root_path):
+def _read_files(root_path, dataset_file=None):
+    if dataset_file is not None and dataset_file not in FAULT_LABELS:
+        raise ValueError(
+            'dataset_file must be one of: {}'.format(', '.join(FAULT_LABELS))
+        )
     values = OrderedDict()
     for name in FAULT_LABELS:
+        if dataset_file is not None and name != dataset_file:
+            continue
         path = os.path.join(root_path, name)
         if os.path.isfile(path):
             values[name] = pd.read_csv(path).to_numpy(dtype=np.float32)
@@ -39,9 +45,9 @@ def _read_files(root_path):
     return values
 
 
-def fit_scaler(root_path, train_ratio=0.7):
+def fit_scaler(root_path, train_ratio=0.7, dataset_file=None):
     """Fit a per-channel min-max scaler on the training portion only."""
-    files = _read_files(root_path)
+    files = _read_files(root_path, dataset_file=dataset_file)
     train_values = [values[:int(len(values) * train_ratio)] for values in files.values()]
     train_values = np.concatenate(train_values, axis=0)
     minimum = train_values.min(axis=0).astype(np.float32)
@@ -84,14 +90,19 @@ def load_generated_windows(path, seq_len=48, channels=12):
 
 
 def load_fault_windows(root_path, seq_len=48, stride=16, flag='train',
-                       train_ratio=0.7, val_ratio=0.15, scale='minmax'):
+                       train_ratio=0.7, val_ratio=0.15, scale='minmax',
+                       dataset_file=None):
     """Load robot windows and file-derived multi-label conditions.
 
     Returns windows shaped [N, seq_len, 12], labels shaped [N, 4], and the
     training-only scaler used for this split.
     """
-    files = _read_files(root_path)
-    scaler = fit_scaler(root_path, train_ratio=train_ratio)
+    files = _read_files(root_path, dataset_file=dataset_file)
+    scaler = fit_scaler(
+        root_path,
+        train_ratio=train_ratio,
+        dataset_file=dataset_file,
+    )
     windows = []
     labels = []
 

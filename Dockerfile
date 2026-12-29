@@ -12,7 +12,7 @@ RUN python -m pip install --upgrade pip \
 
 COPY . /workspace
 
-RUN chmod +x /workspace/scripts/train_robot_fault_*.sh \
+RUN chmod +x /workspace/scripts/*robot_fault*.sh \
     && mkdir -p /workspace/generator/weights/syn_data /workspace/checkpoints
 
 CMD ["bash"]

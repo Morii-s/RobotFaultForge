@@ -67,6 +67,7 @@ if __name__ == '__main__':
             stride=args.window_stride,
             flag='train',
             scale='minmax',
+            dataset_file=args.dataset_file,
         )
         test_np, test_label_np, _ = load_fault_windows(
             data_root,
@@ -74,6 +75,7 @@ if __name__ == '__main__':
             stride=args.window_stride,
             flag='test',
             scale='minmax',
+            dataset_file=args.dataset_file,
         )
         train_data = torch.from_numpy(train_np)
         train_label = torch.from_numpy(train_label_np)

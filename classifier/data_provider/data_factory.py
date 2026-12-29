@@ -65,6 +65,7 @@ def data_provider(args, flag):
                 size=[args.seq_len, args.label_len, args.pred_len],
                 window_stride=getattr(args, 'window_stride', 16),
                 scale=True,
+                dataset_file=getattr(args, 'dataset_file', None),
             )
         else:
             data_set = Data(

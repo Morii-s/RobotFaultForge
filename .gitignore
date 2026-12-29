@@ -6,6 +6,7 @@ results/
 test_results/
 checkpoints/
 generator/weights/
+runs/
 data/*.csv
 generator/data/train_*.txt
 generator/data/test_*.txt

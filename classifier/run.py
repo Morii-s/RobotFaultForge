@@ -55,6 +55,8 @@ parser.add_argument('--root_path', type=str, default='./data/raw_data/ETTh1/', h
 parser.add_argument('--data_path', type=str, default='ETTh1.csv', help='data file')
 parser.add_argument('--generated_path', type=str, default=None,
                     help='generated .npz windows to classify after classifier training')
+parser.add_argument('--dataset_file', type=str, default=None,
+                    help='single robot CSV file to use, or all robot files when omitted')
 parser.add_argument('--features', type=str, default='M',
                     help='forecasting task, options:[M, S, MS]; M:multivariate predict multivariate, S:univariate predict univariate, MS:multivariate predict univariate')
 parser.add_argument('--target', type=str, default='OT', help='target feature in S or MS task')
@@ -153,6 +155,8 @@ if args.task_name == 'classification' and args.data == 'fault':
     if args.root_path == './data/raw_data/ETTh1/':
         args.root_path = './data'
 args.use_gpu = True if torch.cuda.is_available() and args.use_gpu else False
+dataset_tag = Path(args.dataset_file).stem if args.dataset_file else None
+dataset_tag_part = '_df{}'.format(dataset_tag) if dataset_tag else ''
 
 if args.use_gpu and args.use_multi_gpu:
     args.dvices = args.devices.replace(' ', '')
@@ -180,7 +184,7 @@ if args.is_training:
 
     for ii in range(args.itr):
         # setting record of experiments
-        setting = '{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_nh{}_fc{}_eb{}_xsm{}_prm{}_pk{}_gm{}_dt{}_{}'.format(
+        setting = '{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_nh{}_fc{}_eb{}_xsm{}_prm{}_pk{}_gm{}{}_dt{}_{}'.format(
             args.task_name,
             args.model_id,
             args.model,
@@ -197,6 +201,7 @@ if args.is_training:
             args.patch_relation_mode,
             args.patch_kernel_size,
             args.granularity_mode,
+            dataset_tag_part,
             args.des, ii)
         
         path = os.path.join(args.checkpoints, setting)
@@ -236,7 +241,7 @@ if args.is_training:
    
 else:
     ii = 0
-    setting = '{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_nh{}_fc{}_eb{}_xsm{}_prm{}_pk{}_gm{}_dt{}_{}'.format(
+    setting = '{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_nh{}_fc{}_eb{}_xsm{}_prm{}_pk{}_gm{}{}_dt{}_{}'.format(
             args.task_name,
             args.model_id,
             args.model,
@@ -253,6 +258,7 @@ else:
             args.patch_relation_mode,
             args.patch_kernel_size,
             args.granularity_mode,
+            dataset_tag_part,
             args.des, ii)
 
  

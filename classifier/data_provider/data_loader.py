@@ -118,7 +118,8 @@ class Dataset_FaultCSV(Dataset):
     FILE_LABELS = FAULT_LABELS
 
     def __init__(self, root_path, flag='train', size=None, window_stride=16,
-                 train_ratio=0.7, val_ratio=0.15, scale=True, **kwargs):
+                 train_ratio=0.7, val_ratio=0.15, scale=True,
+                 dataset_file=None, **kwargs):
         if flag not in {'train', 'val', 'test'}:
             raise ValueError('flag must be train, val, or test')
         if size is None:
@@ -128,6 +129,7 @@ class Dataset_FaultCSV(Dataset):
         self.window_stride = max(1, int(window_stride))
         self.flag = flag
         self.root_path = root_path
+        self.dataset_file = dataset_file
         self.scale = scale
         self.train_ratio = float(train_ratio)
         self.val_ratio = float(val_ratio)
@@ -146,6 +148,7 @@ class Dataset_FaultCSV(Dataset):
         csv_paths = [
             os.path.join(self.root_path, name)
             for name in self.FILE_LABELS
+            if self.dataset_file is None or name == self.dataset_file
             if os.path.isfile(os.path.join(self.root_path, name))
         ]
         if not csv_paths:

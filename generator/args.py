@@ -44,6 +44,8 @@ arg_parser.add_argument('--output_size',default=1,type=int)
 arg_parser.add_argument('--window_size',default=48,type=int)
 arg_parser.add_argument('--window_stride',default=16,type=int)
 arg_parser.add_argument('--data_root',default=None,type=str)
+arg_parser.add_argument('--dataset_file',default=None,type=str,
+                        help='single robot CSV file to use, or all robot files when omitted')
 arg_parser.add_argument('--condition_dim',default=4,type=int)
 arg_parser.add_argument('--dropout',default=0.05,type=float)
 arg_parser.add_argument('--arch',default='att+td',choices=['att', 'original', 'att+td', 'td'],type=str)
