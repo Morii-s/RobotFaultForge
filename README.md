@@ -2,6 +2,8 @@
 
 RobotFaultForge is the end to end pipeline for conditional robot fault sequence generation and multi label classification.
 
+Pinned dependencies for both modules are documented in [requirements.md](requirements.md). Installable versions are listed in the root [requirements.txt](requirements.txt).
+
 ## Project layout
 
 ```text
