@@ -5,8 +5,8 @@ __pycache__/
 results/
 test_results/
 checkpoints/
-MetaIndux-TS/weights/
+generator/weights/
 data/*.csv
-MetaIndux-TS/data/train_*.txt
-MetaIndux-TS/data/test_*.txt
-MetaIndux-TS/data/RUL_*.txt
+generator/data/train_*.txt
+generator/data/test_*.txt
+generator/data/RUL_*.txt

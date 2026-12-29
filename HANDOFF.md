@@ -1,14 +1,14 @@
-# FreqMixer × MetaIndux-TS 毕设 Handoff
+# RobotFaultForge 毕设 Handoff
 
-> 目标：使用 `MetaIndux-TS` 生成工业机器人/工业设备故障时间序列，再用 `FreqMixer` 完成故障类别识别。
+> 目标：使用 `generator/` 生成工业机器人故障时间序列，再用 `classifier/` 完成故障类别识别。
 >
 > 当前阶段：已完成跨尺度轻量化、局部 patch 关系建模和第三轮多粒度 patch 融合，真实训练和指标对比尚未完成。
 
 ## 1. 项目主线
 
-- 数据生成：`MetaIndux-TS/`，基于 C-MAPSS/FD001 等工业退化数据，包含扩散模型、GAN 和条件生成流程。
-- 故障分类：根目录 `FreqMixer`，当前输入约定为 `[batch, window, sensor]`。
-- 关键连接：生成数据需要整理为带类别标签的窗口数据，再进入分类训练；不能直接复用当前 forecasting 数据加载器的未来值 `seq_y` 作为分类标签。
+- 数据生成：`generator/`，基于 MetaIndux-TS 的扩散模型和条件生成流程。
+- 故障分类：`classifier/`，当前输入约定为 `[batch, window, sensor]`。
+- 关键连接：生成数据保存为带类别标签的窗口 `.npz`，分类器只用原始 CSV 训练，训练完成后加载生成窗口进行分类评估。
 
 ## 2. 第 001 次改动：降低跨尺度注意力开销
 
@@ -158,7 +158,7 @@ SWT
 
 ## 6. 下一步建议
 
-1. 为 `MetaIndux-TS` 输出统一的 `X.npy` / `y.npy` 或 CSV 窗口格式。
+1. 为 `generator/` 输出统一的 `X.npy` / `y.npy` 或 CSV 窗口格式。
 2. 新增真正的分类数据集类和监督训练循环，避免当前分类入口只导出 embedding/logits。
 3. 先用 `seq_len=48`、`m=2`、`d_model=16/32` 做小规模 smoke test。
 4. 对同一份生成数据比较 `granularity_mode=fixed/adaptive`。

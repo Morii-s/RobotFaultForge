@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GENERATOR_DIR="$ROOT_DIR/MetaIndux-TS"
+GENERATOR_DIR="$ROOT_DIR/generator"
 
 # Override these values with environment variables or append MainCondition.py
 # arguments to this script.

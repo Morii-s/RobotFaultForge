@@ -24,7 +24,7 @@ from GaussianDiffusion import GaussianDiffusion1D_cls_free,GradualWarmupSchedule
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
-from fault_data import inverse_scale_values
+from common.fault_data import inverse_scale_values
 
 def train(args, train_data, train_label):
     device = args.device

@@ -10,7 +10,7 @@ from utils.timefeatures import time_features
 import warnings
 from tqdm import tqdm
 from joblib import Parallel, delayed
-from fault_data import FAULT_LABELS
+from common.fault_data import FAULT_LABELS
 
 warnings.filterwarnings('ignore')
 

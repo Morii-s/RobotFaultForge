@@ -8,7 +8,7 @@ data/*.csv
 results
 test_results
 checkpoints
-MetaIndux-TS/weights
-MetaIndux-TS/data/train_*.txt
-MetaIndux-TS/data/test_*.txt
-MetaIndux-TS/data/RUL_*.txt
+generator/weights
+generator/data/train_*.txt
+generator/data/test_*.txt
+generator/data/RUL_*.txt

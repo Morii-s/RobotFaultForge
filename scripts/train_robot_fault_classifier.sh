@@ -26,7 +26,7 @@ if [[ -n "$GENERATED_PATH" ]]; then
 fi
 
 cd "$ROOT_DIR"
-exec python run.py \
+exec python classifier/run.py \
   --task_name classification \
   --is_training 1 \
   --model_id robot_fault \

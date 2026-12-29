@@ -21,7 +21,7 @@ from measure_score.Utils.cross_correlation import CrossCorrelLoss
 
 from args import args
 import torch
-from fault_data import load_fault_windows, inverse_scale_values
+from common.fault_data import load_fault_windows, inverse_scale_values
 
 os.environ["WANDB_MODE"] = "offline"
 rmse_list,score_list,acc_list, FID_list, CorrelLoss_list, mae_list = [],[],[],[],[],[]

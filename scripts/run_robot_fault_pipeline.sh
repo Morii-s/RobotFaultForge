@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WINDOW_SIZE="${WINDOW_SIZE:-48}"
 SAMPLE_TYPE="${SAMPLE_TYPE:-ddim}"
-GENERATED_PATH="${GENERATED_PATH:-$ROOT_DIR/MetaIndux-TS/weights/syn_data/syn_robot_fault_DiffUnet_fre_${WINDOW_SIZE}${SAMPLE_TYPE}.npz}"
+GENERATED_PATH="${GENERATED_PATH:-$ROOT_DIR/generator/weights/syn_data/syn_robot_fault_DiffUnet_fre_${WINDOW_SIZE}${SAMPLE_TYPE}.npz}"
 
 bash "$ROOT_DIR/scripts/train_robot_fault_generator.sh"
 

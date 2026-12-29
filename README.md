@@ -2,6 +2,16 @@
 
 RobotFaultForge is the end to end pipeline for conditional robot fault sequence generation and multi label classification.
 
+## Project layout
+
+```text
+generator/      conditional diffusion generation and generation quality metrics
+classifier/     FreqMixer model, data loader, training, and classification evaluation
+common/         shared robot fault labels, window loading, and generated-file validation
+data/           source robot CSV files
+scripts/        generator, classifier, and end-to-end run scripts
+```
+
 ## Pipeline
 
 ```text
@@ -22,7 +32,7 @@ The parameterized wrapper is [scripts/train_robot_fault_generator.sh](scripts/tr
 bash scripts/train_robot_fault_generator.sh
 ```
 
-The defaults use 48 step windows, stride 16, 50 epochs, DDIM sampling, and 50 sampling steps. Environment variables such as `EPOCHS`, `BATCH_SIZE`, `WINDOW_SIZE`, `SAMPLE_TYPE`, and `STATE` override the defaults. Extra arguments are passed through to `MainCondition.py`.
+The defaults use 48 step windows, stride 16, 50 epochs, DDIM sampling, and 50 sampling steps. Environment variables such as `EPOCHS`, `BATCH_SIZE`, `WINDOW_SIZE`, `SAMPLE_TYPE`, and `STATE` override the defaults. Extra arguments are passed through to `generator/MainCondition.py`.
 
 ```bash
 STATE=sample SAMPLE_TYPE=ddim bash scripts/train_robot_fault_generator.sh
@@ -31,7 +41,7 @@ STATE=sample SAMPLE_TYPE=ddim bash scripts/train_robot_fault_generator.sh
 The equivalent direct command is:
 
 ```bash
-python MetaIndux-TS/MainCondition.py \
+python generator/MainCondition.py \
   --dataset robot_fault \
   --model_name DiffUnet_fre \
   --state train \
@@ -52,7 +62,7 @@ The parameterized wrapper is [scripts/train_robot_fault_classifier.sh](scripts/t
 bash scripts/train_robot_fault_classifier.sh
 ```
 
-The defaults use 48 step windows, stride 16, a 64 dimensional model, four attention heads, two wavelet levels, adaptive granularity, and local patch mixing. Environment variables such as `EPOCHS`, `BATCH_SIZE`, `D_MODEL`, `N_HEADS`, `WAVELET_LEVELS`, `CROSS_SCALE_MODE`, and `GRANULARITY_MODE` override the defaults. Extra arguments are passed through to `run.py`.
+The defaults use 48 step windows, stride 16, a 64 dimensional model, four attention heads, two wavelet levels, adaptive granularity, and local patch mixing. Environment variables such as `EPOCHS`, `BATCH_SIZE`, `D_MODEL`, `N_HEADS`, `WAVELET_LEVELS`, `CROSS_SCALE_MODE`, and `GRANULARITY_MODE` override the defaults. Extra arguments are passed through to `classifier/run.py`.
 
 ```bash
 D_MODEL=32 N_HEADS=4 EPOCHS=50 bash scripts/train_robot_fault_classifier.sh
@@ -61,14 +71,14 @@ D_MODEL=32 N_HEADS=4 EPOCHS=50 bash scripts/train_robot_fault_classifier.sh
 If `GENERATED_PATH` points to a diffusion output `.npz`, the trained classifier evaluates those generated windows after the real CSV training finishes. The labels saved by the generator are used as evaluation targets. The classifier training split remains the original CSV data.
 
 ```bash
-GENERATED_PATH=MetaIndux-TS/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz \
+GENERATED_PATH=generator/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz \
   bash scripts/train_robot_fault_classifier.sh
 ```
 
 To evaluate an existing classifier checkpoint without retraining, use the same classifier arguments with `--is_training 0`. The checkpoint directory must match the training settings.
 
 ```bash
-python run.py \
+python classifier/run.py \
   --task_name classification \
   --is_training 0 \
   --model_id robot_fault \
@@ -77,7 +87,7 @@ python run.py \
   --root_path ./data \
   --seq_len 48 \
   --window_stride 16 \
-  --generated_path MetaIndux-TS/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz
+  --generated_path generator/weights/syn_robot_fault_DiffUnet_fre_48ddim.npz
 ```
 
 To run the two stages in sequence, use [scripts/run_robot_fault_pipeline.sh](scripts/run_robot_fault_pipeline.sh).
@@ -89,7 +99,7 @@ bash scripts/run_robot_fault_pipeline.sh
 The equivalent direct command is:
 
 ```bash
-python run.py \
+python classifier/run.py \
   --task_name classification \
   --is_training 1 \
   --model_id robot_fault \
@@ -110,7 +120,7 @@ The Docker image uses PyTorch 2.1.2 with CUDA 12.1 and installs the shared runti
 docker build -t robotfaultforge:latest .
 docker run --rm --gpus all \
   -v "$PWD/data:/workspace/data:ro" \
-  -v "$PWD/runs/generator:/workspace/MetaIndux-TS/weights" \
+  -v "$PWD/runs/generator:/workspace/generator/weights" \
   -v "$PWD/runs/classifier:/workspace/checkpoints" \
   robotfaultforge:latest \
   bash scripts/train_robot_fault_generator.sh
@@ -121,10 +131,10 @@ Run the classifier with the same image and mounts:
 ```bash
 docker run --rm --gpus all \
   -v "$PWD/data:/workspace/data:ro" \
-  -v "$PWD/runs/generator:/workspace/MetaIndux-TS/weights" \
+  -v "$PWD/runs/generator:/workspace/generator/weights" \
   -v "$PWD/runs/classifier:/workspace/checkpoints" \
   -v "$PWD/runs/results:/workspace/results" \
-  -e GENERATED_PATH=/workspace/MetaIndux-TS/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz \
+  -e GENERATED_PATH=/workspace/generator/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz \
   robotfaultforge:latest \
   bash scripts/train_robot_fault_classifier.sh
 ```
@@ -134,11 +144,11 @@ The complete container pipeline can run in one container so the generated file i
 ```bash
 docker run --rm --gpus all \
   -v "$PWD/data:/workspace/data:ro" \
-  -v "$PWD/runs/generator:/workspace/MetaIndux-TS/weights" \
+  -v "$PWD/runs/generator:/workspace/generator/weights" \
   -v "$PWD/runs/classifier:/workspace/checkpoints" \
   -v "$PWD/runs/results:/workspace/results" \
   robotfaultforge:latest \
   bash scripts/run_robot_fault_pipeline.sh
 ```
 
-On a CPU-only host, remove `--gpus all`. The scripts select the available PyTorch device automatically. NVIDIA GPU containers require the NVIDIA Container Toolkit on the host.
+The container is intended for NVIDIA GPU execution and requires the NVIDIA Container Toolkit on the host.

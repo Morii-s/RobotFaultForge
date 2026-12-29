@@ -1,9 +1,2 @@
-torch
-numpy
-pandas
-PyWavelets
-einops
-matplotlib
-tqdm
-scikit-learn
-statsmodels
+# Backward-compatible project install entry point.
+-r classifier/requirements.txt

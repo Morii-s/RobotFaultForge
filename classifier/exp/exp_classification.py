@@ -7,7 +7,7 @@ import torch.nn as nn
 from tqdm import tqdm
 
 from data_provider.data_factory import data_provider
-from fault_data import load_generated_windows
+from common.fault_data import load_generated_windows
 from models import FreqMixer
 
 warnings.filterwarnings('ignore')
