@@ -46,13 +46,15 @@ if __name__ == '__main__':
     train_loop = 1
     torch_seed(3)
     weights_dir = Path(__file__).resolve().parent / 'weights'
-    args.model_path = str(weights_dir / (
-        args.model_name + '_' + args.dataset + '_' + str(args.window_size) + '.pth'
-    ))
-    args.syndata_path = str(weights_dir / 'syn_data' / (
-        'syn_' + args.dataset + '_' + args.model_name + '_' +
-        str(args.window_size) + args.sample_type + '.npz'
-    ))
+    if args.model_path is None:
+        args.model_path = str(weights_dir / (
+            args.model_name + '_' + args.dataset + '_' + str(args.window_size) + '.pth'
+        ))
+    if args.syndata_path is None:
+        args.syndata_path = str(weights_dir / 'syn_data' / (
+            'syn_' + args.dataset + '_' + args.model_name + '_' +
+            str(args.window_size) + args.sample_type + '.npz'
+        ))
 
     scaler = None
     if args.dataset == 'robot_fault':
@@ -114,7 +116,11 @@ if __name__ == '__main__':
                 rmse,mae, score= predictive_score_metrics(args, original_data_test, syn_dataset)
             real_train_numpy = eval_train_data.cpu().numpy() if torch.is_tensor(eval_train_data) else eval_train_data
             discriminative_score, fake_accuracy, real_accuracy = discriminative_score_metrics(real_train_numpy, syn_data)
-            Context_FID_score = Context_FID(real_train_numpy, syn_data) # Context_FID分数计算
+            Context_FID_score = Context_FID(
+                real_train_numpy,
+                syn_data,
+                device=str(args.device),
+            ) # Context_FID分数计算
             print("Context_FID_score:", Context_FID_score)
 
             loss_function = CrossCorrelLoss(real_train_numpy, name=args.dataset) # Correlation分数计算

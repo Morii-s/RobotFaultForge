@@ -248,7 +248,16 @@ else:
             args.des, ii)
 
  
+    path = os.path.join(args.checkpoints, setting)
+    best_model_path = os.path.join(path, 'checkpoint.pth')
+    if not os.path.isfile(best_model_path):
+        raise FileNotFoundError(
+            'checkpoint not found for evaluation: {}. Run training first or '
+            'set --checkpoints to the training output directory.'.format(best_model_path)
+        )
+
     exp = Exp(args)  # set experiments
+    exp.model.load_state_dict(torch.load(best_model_path, map_location=exp.device))
     print('>>>>>>>testing : {}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'.format(setting))
     exp.test(setting, test=1)
     torch.cuda.empty_cache()

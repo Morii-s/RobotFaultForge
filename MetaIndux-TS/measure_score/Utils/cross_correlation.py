@@ -13,7 +13,6 @@ def cacf_torch(x, max_lag, dim=(0, 1)):
     cacf_list = list()
     for i in range(max_lag):
         y = x_l[:, i:] * x_r[:, :-i] if i > 0 else x_l * x_r
-        y = torch.tensor(y)
         cacf_i = torch.mean(y, (1))
         cacf_list.append(cacf_i)
     cacf = torch.cat(cacf_list, 1)

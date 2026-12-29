@@ -20,9 +20,10 @@ def calculate_fid(act1, act2):
     fid = ssdiff + np.trace(sigma1 + sigma2 - 2.0 * covmean)
     return fid
 
-def Context_FID(ori_data, generated_data):
+def Context_FID(ori_data, generated_data, device=None):
     print("---------context fid!------------")
-    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    if device is None:
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
     model = TS2Vec(input_dims=ori_data.shape[-1], device=device, batch_size=256, lr=0.001, output_dims=320,
                    max_train_length=3000)
     model.fit(ori_data, verbose=False)

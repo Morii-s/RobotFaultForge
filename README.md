@@ -65,6 +65,21 @@ GENERATED_PATH=MetaIndux-TS/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim
   bash scripts/train_robot_fault_classifier.sh
 ```
 
+To evaluate an existing classifier checkpoint without retraining, use the same classifier arguments with `--is_training 0`. The checkpoint directory must match the training settings.
+
+```bash
+python run.py \
+  --task_name classification \
+  --is_training 0 \
+  --model_id robot_fault \
+  --model FreqMixer \
+  --data fault \
+  --root_path ./data \
+  --seq_len 48 \
+  --window_stride 16 \
+  --generated_path MetaIndux-TS/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz
+```
+
 To run the two stages in sequence, use [scripts/run_robot_fault_pipeline.sh](scripts/run_robot_fault_pipeline.sh).
 
 ```bash

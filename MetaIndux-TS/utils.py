@@ -120,15 +120,15 @@ def mae(predictions, targets):
 def wandb_record(rmse, mae, score, discri_score, Context_FID, CorrelLoss):
     metrics = {
         "eva_rmse": np.mean(np.array(rmse)),
-        "eva_mae": np.mean(np.array(score)),
-        "eva_score": np.mean(np.array(mae)),
+        "eva_mae": np.mean(np.array(mae)),
+        "eva_score": np.mean(np.array(score)),
         "eva_discri_score":np.mean(np.array(discri_score)),
         "eva_Context_FID":np.mean(np.array(Context_FID)),
         "eva_CorrelLoss":np.mean(np.array(CorrelLoss)),
         
         "eva_rmse_std": np.std(np.array(rmse)),
-        "eva_mae_std": np.std(np.array(score)),
-        "eva_score_std": np.std(np.array(mae)),
+        "eva_mae_std": np.std(np.array(mae)),
+        "eva_score_std": np.std(np.array(score)),
         "eva_discri_score_std":np.std(np.array(discri_score)),
         "eva_Context_FID_std":np.std(np.array(Context_FID)),
         "eva_CorrelLoss_std":np.std(np.array(CorrelLoss))

@@ -55,8 +55,8 @@ arg_parser.add_argument('--T',default=500,type=int)
 arg_parser.add_argument('--w',default=1.8,type=float)
 
 arg_parser.add_argument('--device',default=torch.device('cuda' if torch.cuda.is_available() else 'cpu' ),type=str)
-arg_parser.add_argument('--model_path',default='./weights/temp.pth',type=str)
+arg_parser.add_argument('--model_path',default=None,type=str)
 arg_parser.add_argument('--save_path',default='./weights/lstm_temp.pth',type=str)
-arg_parser.add_argument('--syndata_path',default='./weights/syn_data/temp.npy',type=str)
+arg_parser.add_argument('--syndata_path',default=None,type=str)
 
 args = arg_parser.parse_args()
