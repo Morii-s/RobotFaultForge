@@ -33,15 +33,9 @@ The repository contains two model modules that share one runtime environment.
 | Classifier | statsmodels | 0.14.4 |
 | Classifier | seaborn | 0.13.2 |
 
-## Install with NVIDIA CUDA
+## Install on a host with NVIDIA CUDA
 
-The supported container uses PyTorch 2.1.2 with CUDA 12.1:
-
-```bash
-docker build -t robotfaultforge:latest .
-```
-
-For a host environment, install the CUDA matching PyTorch 2.1.2 first, then install the pinned packages:
+Install the CUDA-enabled PyTorch wheel first, then install the pinned packages:
 
 ```bash
 python -m pip install --index-url https://download.pytorch.org/whl/cu121 \
@@ -49,6 +43,10 @@ python -m pip install --index-url https://download.pytorch.org/whl/cu121 \
 python -m pip install -r requirements.txt
 ```
 
-The Docker dependency list is [docker/requirements-runtime.txt](docker/requirements-runtime.txt). It excludes PyTorch because the base image supplies it.
-
 The module-specific lists are [classifier/requirements.txt](classifier/requirements.txt) and [generator/requirements.txt](generator/requirements.txt). The root `requirements.txt` is the pinned combined list for the complete RobotFaultForge pipeline.
+
+## Install on Apple Silicon
+
+For local development and MPS execution, install the pinned Python packages with the
+PyTorch wheel appropriate for the host, then verify that `torch.backends.mps.is_available()`
+returns `True` before selecting `--device mps`.

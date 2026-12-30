@@ -34,7 +34,10 @@ The CSV files do not contain explicit timestamps. The loader treats row order as
 
 ## Runtime and compatibility
 
-The CUDA training environment remains the Docker configuration with PyTorch 2.1.2 and CUDA 12.1. The Apple Silicon PyTorch installation was used only for local MPS smoke tests. Old generator checkpoints load with new condition modules disabled when their weights are absent.
+The supported GPU environment is a host installation with PyTorch 2.1.2 and the
+matching CUDA 12.1 wheel. The Apple Silicon PyTorch installation was used for
+local MPS smoke tests. Old generator checkpoints load with new condition modules
+disabled when their weights are absent.
 
 ## Parameter adjustment logic
 

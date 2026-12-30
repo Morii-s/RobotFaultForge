@@ -1,5 +1,5 @@
 # RobotFaultForge unified runtime dependencies.
-# The Docker image already provides the CUDA 12.1 PyTorch runtime.
+# Install the PyTorch wheel appropriate for the host before using this file.
 torch==2.1.2
 torchvision==0.16.2
 numpy==1.23.5

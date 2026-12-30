@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON_BIN="${PYTHON_BIN:-/opt/conda/envs/robotfault/bin/python}"
+PYTHON_BIN="${PYTHON_BIN:-python}"
 
 # Override these values with environment variables or append run.py arguments
 # to this script.

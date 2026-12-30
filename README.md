@@ -278,47 +278,6 @@ python classifier/run.py \
 
 Raw datasets, generated samples, checkpoints, and caches stay outside the repository commit.
 
-## Run in a container
-
-The Docker image uses PyTorch 2.1.2 with CUDA 12.1 and installs the shared runtime dependencies for both tasks. The CSV files and output directories should be mounted at runtime.
-
-```bash
-docker build -t robotfaultforge:latest .
-docker run --rm --gpus all \
-  -v "$PWD/data:/workspace/data:ro" \
-  -v "$PWD/runs/generator:/workspace/generator/weights" \
-  -v "$PWD/runs/classifier:/workspace/checkpoints" \
-  robotfaultforge:latest \
-  bash scripts/train_robot_fault_generator.sh
-```
-
-Run the classifier with the same image and mounts:
-
-```bash
-docker run --rm --gpus all \
-  -v "$PWD/data:/workspace/data:ro" \
-  -v "$PWD/runs/generator:/workspace/generator/weights" \
-  -v "$PWD/runs/classifier:/workspace/checkpoints" \
-  -v "$PWD/runs/results:/workspace/results" \
-  -e GENERATED_PATH=/workspace/generator/weights/syn_data/syn_robot_fault_DiffUnet_fre_48ddim.npz \
-  robotfaultforge:latest \
-  bash scripts/train_robot_fault_classifier.sh
-```
-
-The complete container pipeline can run in one container so the generated file is available to the classifier:
-
-```bash
-docker run --rm --gpus all \
-  -v "$PWD/data:/workspace/data:ro" \
-  -v "$PWD/runs/generator:/workspace/generator/weights" \
-  -v "$PWD/runs/classifier:/workspace/checkpoints" \
-  -v "$PWD/runs/results:/workspace/results" \
-  robotfaultforge:latest \
-  bash scripts/run_robot_fault_pipeline.sh
-```
-
-The container is intended for NVIDIA GPU execution and requires the NVIDIA Container Toolkit on the host.
-
 ## Run one robot CSV at a time
 
 The seven robot CSV files can also be treated as separate datasets. Pass the
