@@ -5,7 +5,7 @@ import torch
 import time
 import torch.optim as optim
 from tqdm import tqdm
-from torch.utils.data import DataLoader,TensorDataset,random_split
+from torch.utils.data import DataLoader, TensorDataset, WeightedRandomSampler
 import numpy as np
 from DiffusionFreeGuidence.Unet1D import UNet1D
 from DiffusionFreeGuidence.Unet1D_fre import UNet1D_fre
@@ -26,6 +26,31 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 from common.fault_data import inverse_scale_values
 
+
+def _effective_cond_scale(args):
+    if args.cond_drop_prob == 0:
+        return 1.0
+    return float(args.cond_scale)
+
+
+def _condition_balanced_sampler(labels):
+    labels_np = labels.detach().cpu().numpy()
+    _, inverse, counts = np.unique(
+        labels_np, axis=0, return_inverse=True, return_counts=True
+    )
+    weights = 1.0 / counts[inverse]
+    return WeightedRandomSampler(
+        weights=torch.as_tensor(weights, dtype=torch.double),
+        num_samples=len(labels),
+        replacement=True,
+    )
+
+
+def _zero_channel_config(args):
+    if getattr(args, 'dataset', None) == 'robot_fault':
+        return (3, 9), (0.0, 0.0, 1.0, 1.0)
+    return (), ()
+
 def train(args, train_data, train_label):
     device = args.device
     best_loss = 9999
@@ -33,10 +58,14 @@ def train(args, train_data, train_label):
 
     train_dataset = TensorDataset(train_data.permute(0, 2, 1).contiguous(), train_label)
     device_type = torch.device(device).type
+    sampler = None
+    if bool(args.condition_balanced_sampling):
+        sampler = _condition_balanced_sampler(train_label)
     dataloader = DataLoader(
         dataset=train_dataset,
         batch_size=int(getattr(args, 'batch_size', 256)),
-        shuffle=True,
+        shuffle=sampler is None,
+        sampler=sampler,
         pin_memory=device_type == 'cuda',
     )
     
@@ -45,9 +74,13 @@ def train(args, train_data, train_label):
         net_model = UNet1D(dim = 32, dim_mults = (1, 2), cond_drop_prob = 0.2, channels = args.input_size).to(device) #cmapss  dim = 32 dim_mults = (1, 2, 2) cond_drop_prob = 0.5
     if args.model_name == 'DiffUnet_fre': 
         net_model = UNet1D_fre(
-            dim=32, dim_mults=(1, 2), cond_drop_prob=0.2,
+            dim=32, dim_mults=(1, 2),
+            cond_drop_prob=args.cond_drop_prob,
             channels=args.input_size, length=args.window_size,
             condition_dim=condition_dim,
+            use_minus_trend=bool(args.use_minus_trend),
+            use_condition_adapter=bool(args.condition_adapter),
+            use_discrete_condition_embedding=bool(args.discrete_condition_embedding),
         ).to(device)
     if args.model_name == 'dit': 
         net_model = DiT(input_size=args.input_size,hidden_size=128, num_heads=1).to(device) 
@@ -66,6 +99,7 @@ def train(args, train_data, train_label):
                                              warm_epoch=args.epoch // 10 + 1, after_scheduler=cosineScheduler)
     print(args.T)
     sampling_timesteps = args.T if args.sample_type == 'ddpm' else min(args.sampling_timesteps, args.T)
+    zero_channel_indices, zero_condition = _zero_channel_config(args)
     trainer = GaussianDiffusion1D_cls_free(
         net_model,
         seq_length=args.window_size,
@@ -73,6 +107,11 @@ def train(args, train_data, train_label):
         timesteps=args.T,
         sampling_timesteps=sampling_timesteps,
         objective='pred_noise',
+        ddim_sampling_eta=args.ddim_eta,
+        x0_loss_weight=args.x0_loss_weight,
+        zero_channel_loss_weight=args.zero_channel_loss_weight,
+        zero_channel_indices=zero_channel_indices,
+        zero_condition=zero_condition,
     ).to(device)
 
     # start training
@@ -84,21 +123,16 @@ def train(args, train_data, train_label):
                 optimizer.zero_grad()
                 x_0 = images.to(device, non_blocking=device_type == 'cuda')
                 labels = labels.to(device, non_blocking=device_type == 'cuda')
-                loss = trainer(x_0, classes = labels).sum()
+                loss = trainer(x_0, classes=labels).sum()
                 loss_list.append(loss.item())
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(
-                    net_model.parameters(), args.grad_clip)
+                torch.nn.utils.clip_grad_norm_(net_model.parameters(), args.grad_clip)
                 optimizer.step()
-                tqdmDataLoader.set_postfix(ordered_dict={
-                    "epoch": e,
-                    "loss: ": sum(loss_list)/len(loss_list),
-                    "img shape: ": x_0.shape,
-                    "LR": optimizer.state_dict()['param_groups'][0]["lr"]
-                })
         warmUpScheduler.step()
-        current_loss = sum(loss_list)/len(loss_list)
-        wandb.log({"Diffusion_Loss":current_loss})
+        current_loss = sum(loss_list) / len(loss_list)
+        print('Epoch {} | loss {:.6f} | lr {:.6g}'.format(
+            e + 1, current_loss, optimizer.param_groups[0]['lr']))
+        wandb.log({"Diffusion_Loss": current_loss})
         if current_loss < best_loss:
             best_loss = current_loss
             torch.save(net_model.state_dict(), args.model_path)
@@ -111,6 +145,7 @@ def sample(args, train_label=None, scaler=None):
         train_label = datasets.get_label_slice(train_data)        
     condition_dim = train_label.shape[-1]
     device = args.device
+    cond_scale = _effective_cond_scale(args)
     device_type = torch.device(device).type
     # load model and evaluate
     with torch.no_grad():
@@ -118,9 +153,13 @@ def sample(args, train_label=None, scaler=None):
             net_model = UNet1D(dim = 32, dim_mults = (1, 2), cond_drop_prob = 0.2, channels = args.input_size).to(device) #cmapss  dim = 32 dim_mults = (1, 2, 2) cond_drop_prob = 0.5
         if args.model_name == 'DiffUnet_fre': 
             net_model = UNet1D_fre(
-                dim=32, dim_mults=(1, 2), cond_drop_prob=0.2,
+            dim=32, dim_mults=(1, 2),
+            cond_drop_prob=args.cond_drop_prob,
                 channels=args.input_size, length=args.window_size,
                 condition_dim=condition_dim,
+            use_minus_trend=bool(args.use_minus_trend),
+            use_condition_adapter=bool(args.condition_adapter),
+            use_discrete_condition_embedding=bool(args.discrete_condition_embedding),
             ).to(device)
         if args.model_name == 'DiffWave': 
             net_model = DiffWaveImputer(seq_length=args.window_size)
@@ -133,7 +172,17 @@ def sample(args, train_label=None, scaler=None):
         if args.model_name == 'dit': 
             net_model = DiT(input_size=args.input_size,hidden_size=128, num_heads=1).to(device)                               
         ckpt = torch.load(args.model_path, map_location=device)
-        net_model.load_state_dict(ckpt)
+        missing, unexpected = net_model.load_state_dict(ckpt, strict=False)
+        adapter_keys = [key for key in missing if key.startswith('condition_adapter.')]
+        discrete_keys = [key for key in missing if key.startswith('robot_condition_emb.')]
+        if adapter_keys:
+            net_model.use_condition_adapter = False
+            print('old checkpoint detected, disabling untrained condition adapter')
+        if discrete_keys:
+            net_model.use_discrete_condition_embedding = False
+            print('old checkpoint detected, disabling untrained discrete condition embedding')
+        if unexpected:
+            print('unexpected checkpoint keys:', unexpected)
         print("model load weight done.")
         net_model.eval()
         sampling_timesteps = args.T if args.sample_type == 'ddpm' else min(args.sampling_timesteps, args.T)
@@ -144,6 +193,7 @@ def sample(args, train_label=None, scaler=None):
             timesteps=args.T,
             sampling_timesteps=sampling_timesteps,
             objective='pred_noise',
+            ddim_sampling_eta=args.ddim_eta,
         ).to(device)
         # Sampled from standard normal distribution
         start_time = time.time()
@@ -153,7 +203,11 @@ def sample(args, train_label=None, scaler=None):
             labels_batch = train_label[start:start + batch_size].to(
                 device, non_blocking=device_type == 'cuda'
             )
-            generated = diffusion.sample(classes=labels_batch).permute(0, 2, 1)
+            generated = diffusion.sample(
+                classes=labels_batch,
+                cond_scale=cond_scale,
+                clip_denoised=bool(args.clip_denoised),
+            ).permute(0, 2, 1)
             generated_batches.append(generated.cpu().numpy())
         sampledata = np.concatenate(generated_batches, axis=0)
         end_time = time.time()

@@ -103,6 +103,14 @@ diffusion model.
   applies an adaptive high-frequency mask.
 - Training uses 500 diffusion steps by default. DDIM uses 50 reverse steps by
   default, while DDPM uses the full diffusion step count.
+- Sampling exposes `ddim_eta`, `cond_scale`, and `clip_denoised`. Training
+  exposes `cond_drop_prob`, and `use_minus_trend` controls the frequency U-Net
+  minus-trend block. If condition dropout is zero, CFG scale is forced to 1.
+- Robot training balances condition sampling, adds a condition-specific output
+  adapter, and applies auxiliary `x_start` and zero-channel losses. The latter
+  preserves the stopped fourth axis in the `2021_61.csv` condition.
+- The seven known multi-hot conditions also use a discrete lookup embedding, so
+  the model does not interpolate between unrelated fault combinations.
 - Training data stays on the CPU dataset. Only the current batch is moved to
   the GPU. Sampling also processes labels in batches and immediately copies
   generated windows back to CPU memory.
@@ -124,17 +132,21 @@ complete generation quality report is required.
 
 For robot data, RUL prediction metrics are skipped because the labels describe
 fault conditions rather than remaining useful life. The optional evaluation
-stage computes three other measurements.
+stage computes distribution, temporal, and margin measurements.
 
 - The discriminative metric trains a GRU discriminator to distinguish real and
   generated windows.
 - Context-FID trains TS2Vec representations and computes a Fréchet distance
   between real and generated representations.
 - Cross-correlation loss compares channel cross-correlation statistics.
+- Margin statistics report per-channel spread and zero-rate preservation. This
+  keeps the stopped fourth axis in `2021_61.csv` as a physical signal.
 
-The current implementation compares generated windows with the real training
-distribution. The held-out test windows are loaded for the general dataset
-interface but are not used for the robot Context-FID or discriminative score.
+Overall metrics use the real training distribution for compatibility with the
+original evaluation. Robot data also receives a per-condition report that
+matches each generated label to held-out test windows before computing
+Context-FID, discriminator score, cross-correlation, spread ratio, and zero-rate
+error.
 
 ## Classifier technical details
 

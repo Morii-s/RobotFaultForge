@@ -97,7 +97,11 @@ class GaussianDiffusion1D_cls_free(nn.Module):
         beta_schedule = 'cosine',
         p2_loss_weight_gamma = 0., # p2 loss weight, from https://arxiv.org/abs/2204.00227 - 0 is equivalent to weight of 1 across time - 1. is recommended
         p2_loss_weight_k = 1,
-        ddim_sampling_eta = 1.
+        ddim_sampling_eta = 1.,
+        x0_loss_weight = 0.,
+        zero_channel_loss_weight = 0.,
+        zero_channel_indices = None,
+        zero_condition = None,
     ):
         super().__init__()
         # assert not (type(self) == GaussianDiffusion1D_cls_free and model.channels != model.out_dim)
@@ -108,6 +112,10 @@ class GaussianDiffusion1D_cls_free(nn.Module):
         self.seq_length = seq_length
 
         self.objective = objective
+        self.x0_loss_weight = float(x0_loss_weight)
+        self.zero_channel_loss_weight = float(zero_channel_loss_weight)
+        self.zero_channel_indices = tuple(zero_channel_indices or ())
+        self.zero_condition = tuple(zero_condition or ())
 
         assert objective in {'pred_noise', 'pred_x0', 'pred_v'}, 'objective must be either pred_noise (predict noise) or pred_x0 (predict image start) or pred_v (predict v [v-parameterization as defined in appendix D of progressive distillation paper, used in imagen-video successfully])'
 
@@ -247,7 +255,7 @@ class GaussianDiffusion1D_cls_free(nn.Module):
         return pred_img, x_start
 
     @torch.no_grad()
-    def p_sample_loop(self, classes, shape, cond_scale = 3.):
+    def p_sample_loop(self, classes, shape, cond_scale = 3., clip_denoised = True):
         batch, device = shape[0], self.betas.device
 
         img = torch.randn(shape, device=device)
@@ -255,7 +263,9 @@ class GaussianDiffusion1D_cls_free(nn.Module):
         x_start = None
 
         for t in tqdm(reversed(range(0, self.num_timesteps)), desc = 'sampling loop time step', total = self.num_timesteps):
-            img, x_start = self.p_sample(img, t, classes, cond_scale)
+            img, x_start = self.p_sample(
+                img, t, classes, cond_scale, clip_denoised=clip_denoised
+            )
 
         img = unnormalize_to_zero_to_one(img)
         return img
@@ -296,10 +306,15 @@ class GaussianDiffusion1D_cls_free(nn.Module):
         return img
 
     @torch.no_grad()
-    def sample(self, classes, cond_scale = 3.):
+    def sample(self, classes, cond_scale = 3., clip_denoised = True):
         batch_size, seq_length, channels = classes.shape[0], self.seq_length, self.channels
         sample_fn = self.ddim_sample if self.is_ddim_sampling else self.p_sample_loop
-        return sample_fn(classes, (batch_size, channels, seq_length), cond_scale)
+        return sample_fn(
+            classes,
+            (batch_size, channels, seq_length),
+            cond_scale,
+            clip_denoised,
+        )
 
     @torch.no_grad()
     def interpolate(self, x1, x2, t = None, lam = 0.5):
@@ -360,7 +375,40 @@ class GaussianDiffusion1D_cls_free(nn.Module):
         loss = reduce(loss, 'b ... -> b (...)', 'mean')
 
         loss = loss * extract(self.p2_loss_weight, t, loss.shape)
-        return loss.mean()
+        total_loss = loss.mean()
+
+        if self.x0_loss_weight > 0 or self.zero_channel_loss_weight > 0:
+            if self.objective == 'pred_noise':
+                pred_x0 = self.predict_start_from_noise(x, t, model_out)
+            elif self.objective == 'pred_x0':
+                pred_x0 = model_out
+            else:
+                pred_x0 = self.predict_start_from_v(x, t, model_out)
+
+            if self.x0_loss_weight > 0:
+                total_loss = total_loss + self.x0_loss_weight * F.smooth_l1_loss(
+                    pred_x0, x_start
+                )
+
+            if (
+                self.zero_channel_loss_weight > 0
+                and self.zero_channel_indices
+                and len(self.zero_condition) == classes.shape[-1]
+            ):
+                condition = torch.tensor(
+                    self.zero_condition,
+                    device=classes.device,
+                    dtype=classes.dtype,
+                )
+                condition_mask = torch.isclose(classes, condition).all(dim=-1)
+                if condition_mask.any():
+                    predicted_zero = pred_x0[condition_mask][:, self.zero_channel_indices, :]
+                    target_zero = x_start[condition_mask][:, self.zero_channel_indices, :]
+                    total_loss = total_loss + self.zero_channel_loss_weight * F.smooth_l1_loss(
+                        predicted_zero, target_zero
+                    )
+
+        return total_loss
 
     def forward(self, img, *args, **kwargs):
         b, c, n, device, seq_length, = *img.shape, img.device, self.seq_length

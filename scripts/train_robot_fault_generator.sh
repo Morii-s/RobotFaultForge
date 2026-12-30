@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PYTHON_BIN="${PYTHON_BIN:-/opt/conda/envs/robotfault/bin/python}"
 GENERATOR_DIR="$ROOT_DIR/generator"
 
 # Override these values with environment variables or append MainCondition.py
@@ -17,6 +18,16 @@ DIFFUSION_STEPS="${DIFFUSION_STEPS:-500}"
 SAMPLE_TYPE="${SAMPLE_TYPE:-ddim}"
 SAMPLING_TIMESTEPS="${SAMPLING_TIMESTEPS:-50}"
 STATE="${STATE:-train}"
+DDIM_ETA="${DDIM_ETA:-1.0}"
+COND_SCALE="${COND_SCALE:-3.0}"
+COND_DROP_PROB="${COND_DROP_PROB:-0.2}"
+CLIP_DENOISED="${CLIP_DENOISED:-1}"
+USE_MINUS_TREND="${USE_MINUS_TREND:-1}"
+CONDITION_BALANCED_SAMPLING="${CONDITION_BALANCED_SAMPLING:-1}"
+CONDITION_ADAPTER="${CONDITION_ADAPTER:-1}"
+DISCRETE_CONDITION_EMBEDDING="${DISCRETE_CONDITION_EMBEDDING:-1}"
+X0_LOSS_WEIGHT="${X0_LOSS_WEIGHT:-0.1}"
+ZERO_CHANNEL_LOSS_WEIGHT="${ZERO_CHANNEL_LOSS_WEIGHT:-0.2}"
 MODEL_PATH="${MODEL_PATH:-}"
 SYNDATA_PATH="${SYNDATA_PATH:-}"
 DEVICE="${DEVICE:-}"
@@ -36,7 +47,7 @@ if [[ -n "$DEVICE" ]]; then
 fi
 
 cd "$GENERATOR_DIR"
-exec python MainCondition.py \
+exec "$PYTHON_BIN" MainCondition.py \
   --dataset robot_fault \
   --model_name DiffUnet_fre \
   --state "$STATE" \
@@ -51,5 +62,15 @@ exec python MainCondition.py \
   --T "$DIFFUSION_STEPS" \
   --sample_type "$SAMPLE_TYPE" \
   --sampling_timesteps "$SAMPLING_TIMESTEPS" \
+  --ddim_eta "$DDIM_ETA" \
+  --cond_scale "$COND_SCALE" \
+  --cond_drop_prob "$COND_DROP_PROB" \
+  --clip_denoised "$CLIP_DENOISED" \
+  --use_minus_trend "$USE_MINUS_TREND" \
+  --condition_balanced_sampling "$CONDITION_BALANCED_SAMPLING" \
+  --condition_adapter "$CONDITION_ADAPTER" \
+  --discrete_condition_embedding "$DISCRETE_CONDITION_EMBEDDING" \
+  --x0_loss_weight "$X0_LOSS_WEIGHT" \
+  --zero_channel_loss_weight "$ZERO_CHANNEL_LOSS_WEIGHT" \
   "${EXTRA_ARGS[@]}" \
   "$@"

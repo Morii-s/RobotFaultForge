@@ -38,6 +38,26 @@ optim_group.add_argument('--task',default='all',type=str)
 optim_group.add_argument('--loss_type',default='mse',choices=['mse', 'mse+mmd'],type=str)
 optim_group.add_argument('--sample_type',default='ddim',choices=['ddim', 'ddpm'],type=str)
 optim_group.add_argument('--sampling_timesteps',default=50,type=int)
+optim_group.add_argument('--ddim_eta', default=1.0, type=float,
+                         help='noise scale used by DDIM sampling')
+optim_group.add_argument('--cond_scale', default=3.0, type=float,
+                         help='classifier-free guidance scale at sampling')
+optim_group.add_argument('--cond_drop_prob', default=0.2, type=float,
+                         help='condition dropout probability during training')
+optim_group.add_argument('--clip_denoised', default=1, type=int,
+                         help='clamp predicted x_start to [-1, 1] during sampling')
+optim_group.add_argument('--use_minus_trend', default=1, type=int,
+                         help='enable the frequency U-Net minusTrend block')
+optim_group.add_argument('--condition_balanced_sampling', default=1, type=int,
+                         help='sample each robot fault condition with balanced frequency')
+optim_group.add_argument('--condition_adapter', default=1, type=int,
+                         help='enable the condition-specific output adapter')
+optim_group.add_argument('--discrete_condition_embedding', default=1, type=int,
+                         help='use a lookup embedding for the seven robot conditions')
+optim_group.add_argument('--x0_loss_weight', default=0.1, type=float,
+                         help='auxiliary denoised-signal loss weight')
+optim_group.add_argument('--zero_channel_loss_weight', default=0.2, type=float,
+                         help='loss weight for known zero channels in 2021_61')
 
 arg_parser.add_argument('--input_size',default=14,type=int)
 arg_parser.add_argument('--output_size',default=1,type=int)

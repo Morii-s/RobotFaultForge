@@ -21,10 +21,69 @@ from measure_score.Utils.cross_correlation import CrossCorrelLoss
 
 from args import args
 import torch
-from common.fault_data import load_fault_windows, inverse_scale_values
+from common.fault_data import group_by_condition, load_fault_windows, inverse_scale_values
+from measure_score.Utils.margin_stats import compare_margin_stats
 
 os.environ["WANDB_MODE"] = "offline"
 rmse_list,score_list,acc_list, FID_list, CorrelLoss_list, mae_list = [],[],[],[],[],[]
+
+
+def _as_numpy(values):
+    return values.detach().cpu().numpy() if torch.is_tensor(values) else np.asarray(values)
+
+
+def _safe_condition_metrics(real, generated):
+    """Compute condition metrics while allowing a small or constant group."""
+    if len(real) < 2 or len(generated) < 2:
+        return {
+            'context_fid': float('nan'),
+            'discriminative_score': float('nan'),
+            'cross_correlation': float('nan'),
+            'std_ratio': float('nan'),
+            'zero_rate_mae': float('nan'),
+        }
+    try:
+        context_fid = float(Context_FID(real, generated, device=str(args.device)))
+    except Exception as exc:
+        print('Context FID skipped for small/invalid group: {}'.format(exc))
+        context_fid = float('nan')
+    try:
+        discriminative_score = float(discriminative_score_metrics(real, generated)[0])
+    except Exception as exc:
+        print('discriminator skipped for group: {}'.format(exc))
+        discriminative_score = float('nan')
+    try:
+        correlation = float(CrossCorrelLoss(real, name=args.dataset)(torch.from_numpy(generated)))
+    except Exception as exc:
+        print('cross-correlation skipped for group: {}'.format(exc))
+        correlation = float('nan')
+    margins = compare_margin_stats(real, generated)
+    return {
+        'context_fid': context_fid,
+        'discriminative_score': discriminative_score,
+        'cross_correlation': correlation,
+        'std_ratio': margins['std_ratio'],
+        'zero_rate_mae': margins['zero_rate_mae'],
+    }
+
+
+def _evaluate_per_condition(real_test, test_labels, generated, generated_labels):
+    real_groups = group_by_condition(real_test, test_labels)
+    generated_groups = group_by_condition(generated, generated_labels)
+    results = {}
+    for name, generated_group in generated_groups.items():
+        real_group = real_groups.get(name)
+        if real_group is None:
+            print('[per-condition] {} skipped: no held-out real windows'.format(name))
+            continue
+        metrics = _safe_condition_metrics(real_group, generated_group)
+        results[name] = metrics
+        print('[per-condition] {} {}'.format(name, metrics))
+        if wandb.run is not None:
+            prefix = 'pc_{}'.format(Path(name).stem)
+            for metric_name, value in metrics.items():
+                wandb.run.summary['{}_{}'.format(prefix, metric_name)] = value
+    return results
 
 
 if __name__ == '__main__':
@@ -39,6 +98,10 @@ if __name__ == '__main__':
         args.window_size = 48
         args.w = 0
         args.input_size = 14
+
+    if args.cond_drop_prob == 0 and args.cond_scale != 1.0:
+        print('cond_drop_prob=0 disables classifier-free guidance, forcing cond_scale=1.0')
+        args.cond_scale = 1.0
 
     if args.dataset == 'robot_fault' and args.model_name != 'DiffUnet_fre':
         raise ValueError('robot_fault currently supports model_name=DiffUnet_fre only')
@@ -129,6 +192,19 @@ if __name__ == '__main__':
             CrossCorrel_Loss = loss_function(torch.tensor(syn_data))
             rmse_list.append(rmse); score_list.append(score); acc_list.append(discriminative_score)
             mae_list.append(mae); FID_list.append(Context_FID_score); CorrelLoss_list.append(CrossCorrel_Loss)
+
+        if args.dataset == 'robot_fault':
+            _evaluate_per_condition(
+                _as_numpy(eval_test_data),
+                _as_numpy(test_label),
+                np.asarray(syn_data),
+                np.asarray(syn_dataset['label']),
+            )
+            margins = compare_margin_stats(real_train_numpy, np.asarray(syn_data))
+            print('overall margin statistics:', margins)
+            if wandb.run is not None:
+                wandb.run.summary['std_ratio'] = margins['std_ratio']
+                wandb.run.summary['zero_rate_mae'] = margins['zero_rate_mae']
 
         wandb_record(rmse_list,mae_list,score_list, acc_list,FID_list,CorrelLoss_list)
         wandb.finish()

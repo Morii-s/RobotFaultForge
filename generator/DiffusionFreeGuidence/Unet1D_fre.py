@@ -305,6 +305,9 @@ class UNet1D_fre(nn.Module):
         channels = 3,
         length = 48,
         condition_dim = 4,
+        use_minus_trend = True,
+        use_condition_adapter = True,
+        use_discrete_condition_embedding = True,
         resnet_block_groups = 8,
         learned_variance = False,
         learned_sinusoidal_cond = False,
@@ -316,6 +319,9 @@ class UNet1D_fre(nn.Module):
         # classifier free guidance stuff
 
         self.cond_drop_prob = cond_drop_prob
+        self.use_minus_trend = bool(use_minus_trend)
+        self.use_condition_adapter = bool(use_condition_adapter)
+        self.use_discrete_condition_embedding = bool(use_discrete_condition_embedding)
 
         # determine dimensions
 
@@ -353,6 +359,22 @@ class UNet1D_fre(nn.Module):
         # class embeddings
 
         self.classes_emb = nn.Linear(condition_dim, dim)
+        self.register_buffer(
+            'robot_condition_codes',
+            torch.tensor(
+                (
+                    (0., 0., 0., 0.),
+                    (0., 0., 1., 0.),
+                    (0., 1., 0., 0.),
+                    (0., 0., 0., 1.),
+                    (1., 1., 0., 0.),
+                    (1., 0., 1., 0.),
+                    (0., 0., 1., 1.),
+                ),
+                dtype=torch.float32,
+            ),
+        )
+        self.robot_condition_emb = nn.Embedding(7, dim)
         self.null_classes_emb = nn.Parameter(torch.randn(dim))
 
         classes_dim = dim * 4
@@ -400,6 +422,11 @@ class UNet1D_fre(nn.Module):
         self.out_dim = default(out_dim, default_out_dim)
 
         self.final_res_block = block_klass(dim * 2, dim, time_emb_dim = time_dim, classes_emb_dim = classes_dim)
+        self.condition_adapter = nn.Sequential(
+            nn.Linear(classes_dim, dim),
+            nn.SiLU(),
+            nn.Linear(dim, dim * 2),
+        )
         self.final_conv = nn.Conv1d(dim, self.out_dim, 1)
 
     def forward_with_cond_scale(
@@ -430,6 +457,13 @@ class UNet1D_fre(nn.Module):
         # derive condition, with condition dropout for classifier free guidance        
 
         classes_emb = self.classes_emb(classes.float())
+        if self.use_discrete_condition_embedding and classes.shape[-1] == 4:
+            distances = (
+                classes.float().unsqueeze(1) - self.robot_condition_codes.unsqueeze(0)
+            ).abs().sum(dim=-1)
+            condition_ids = distances.argmin(dim=1)
+            known_condition = distances.min(dim=1).values < 1e-4
+            classes_emb = classes_emb + self.robot_condition_emb(condition_ids) * known_condition.unsqueeze(-1)
 
         if cond_drop_prob > 0:
             keep_mask = prob_mask_like((batch,), 1 - cond_drop_prob, device = device)
@@ -474,10 +508,15 @@ class UNet1D_fre(nn.Module):
             x = attn(x)
             x = upsample(x)
 
-        x = self.minusTrend(x)
+        if self.use_minus_trend:
+            x = self.minusTrend(x)
         x = torch.cat((x, r), dim = 1)
 
         x = self.final_res_block(x, t, c)
+        if self.use_condition_adapter:
+            adapter = self.condition_adapter(c)
+            scale, shift = adapter.chunk(2, dim=1)
+            x = x * (scale.unsqueeze(-1) + 1.) + shift.unsqueeze(-1)
         return self.final_conv(x)
 
 

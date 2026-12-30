@@ -17,6 +17,45 @@ FAULT_LABELS = OrderedDict([
     ('2021_61.csv', [0.0, 0.0, 1.0, 1.0]),
 ])
 
+_LABEL_TO_CONDITION = {
+    tuple(int(value) for value in label): name
+    for name, label in FAULT_LABELS.items()
+}
+
+
+def condition_names(labels):
+    """Return source-file condition names for a batch of four-bit labels."""
+    labels = np.asarray(labels)
+    if labels.ndim == 1:
+        labels = labels[None, :]
+    names = []
+    for label in labels:
+        key = tuple(int(round(value)) for value in label)
+        names.append(_LABEL_TO_CONDITION.get(key, 'unknown_' + ''.join(map(str, key))))
+    return np.asarray(names, dtype=object)
+
+
+def group_by_condition(values, labels):
+    """Group windows by their file-derived fault condition.
+
+    The returned mapping preserves the order in ``FAULT_LABELS`` and contains
+    only conditions present in ``labels``.
+    """
+    values = np.asarray(values)
+    labels = np.asarray(labels)
+    if len(values) != len(labels):
+        raise ValueError('values and labels must contain the same number of samples')
+    names = condition_names(labels)
+    groups = OrderedDict()
+    for name in FAULT_LABELS:
+        mask = names == name
+        if np.any(mask):
+            groups[name] = values[mask]
+    unknown = [name for name in np.unique(names) if name not in groups]
+    for name in unknown:
+        groups[name] = values[names == name]
+    return groups
+
 
 def _split_bounds(length, flag, train_ratio, val_ratio):
     if flag == 'train':

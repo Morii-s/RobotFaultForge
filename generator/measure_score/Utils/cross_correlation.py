@@ -3,11 +3,16 @@ from torch import nn
 
 
 def cacf_torch(x, max_lag, dim=(0, 1)):
+    if not torch.is_tensor(x):
+        x = torch.as_tensor(x, dtype=torch.float32)
     def get_lower_triangular_indices(n):
         return [list(x) for x in torch.tril_indices(n, n)]
 
     ind = get_lower_triangular_indices(x.shape[2])
-    x = (x - x.mean(dim, keepdims=True)) / x.std(dim, keepdims=True)
+    centered = x - x.mean(dim, keepdims=True)
+    # Constant channels, such as the stopped fourth axis in 2021_61, have
+    # undefined correlation. Keep them finite so the metric can still run.
+    x = centered / x.std(dim, keepdims=True).clamp_min(1e-6)
     x_l = x[..., ind[0]]
     x_r = x[..., ind[1]]
     cacf_list = list()

@@ -7,7 +7,7 @@ import torch.nn as nn
 from tqdm import tqdm
 
 from data_provider.data_factory import data_provider
-from common.fault_data import load_generated_windows
+from common.fault_data import condition_names, load_generated_windows
 from models import FreqMixer
 
 warnings.filterwarnings('ignore')
@@ -168,6 +168,15 @@ class Exp_Classification(object):
         metrics = self._metrics(torch.from_numpy(logits), torch.from_numpy(labels))
         print('generated logits shape: {}, labels shape: {}, metrics: {}'.format(
             logits.shape, labels.shape, metrics))
+        condition_names_for_samples = condition_names(labels)
+        for condition in dict.fromkeys(condition_names_for_samples.tolist()):
+            condition_mask = condition_names_for_samples == condition
+            condition_metrics = self._metrics(
+                torch.from_numpy(logits[condition_mask]),
+                torch.from_numpy(labels[condition_mask]),
+            )
+            print('[generated per-condition] {} metrics: {}'.format(
+                condition, condition_metrics))
         return logits, labels
 
     def test(self, setting, test=1):

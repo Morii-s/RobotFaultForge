@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PYTHON_BIN="${PYTHON_BIN:-/opt/conda/envs/robotfault/bin/python}"
 
 # Override these values with environment variables or append run.py arguments
 # to this script.
@@ -35,7 +36,7 @@ if [[ -n "$GENERATED_PATH" ]]; then
 fi
 
 cd "$ROOT_DIR"
-exec python classifier/run.py \
+exec "$PYTHON_BIN" classifier/run.py \
   --task_name classification \
   --is_training 1 \
   --model_id robot_fault \
