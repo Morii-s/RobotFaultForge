@@ -57,6 +57,35 @@ def group_by_condition(values, labels):
     return groups
 
 
+def detect_constant_condition_channels(values, labels, tolerance=1e-6):
+    """Detect channels constant across training windows within each condition."""
+    values = np.asarray(values, dtype=np.float32)
+    labels = np.asarray(labels, dtype=np.float32)
+    if values.ndim != 3:
+        raise ValueError('values must have shape [N, seq_len, channels]')
+    if labels.ndim != 2 or len(values) != len(labels):
+        raise ValueError('labels must have shape [N, condition_dim] and match values')
+
+    condition_labels = []
+    channel_masks = []
+    for condition in np.unique(labels, axis=0):
+        rows = np.isclose(labels, condition).all(axis=1)
+        condition_values = values[rows].reshape(-1, values.shape[-1])
+        constant_channels = (
+            condition_values.max(axis=0) - condition_values.min(axis=0)
+        ) <= tolerance
+        if np.any(constant_channels):
+            condition_labels.append(condition)
+            channel_masks.append(constant_channels)
+
+    if not condition_labels:
+        return None
+    return {
+        'labels': np.asarray(condition_labels, dtype=np.float32),
+        'mask': np.asarray(channel_masks, dtype=bool),
+    }
+
+
 def _split_bounds(length, flag, train_ratio, val_ratio):
     if flag == 'train':
         return 0, int(length * train_ratio)

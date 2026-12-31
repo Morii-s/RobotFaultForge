@@ -132,6 +132,8 @@ parser.add_argument('--patch_configs', type=str, default=None,
                     help='Patch configuration for each wavelet level. Format: "patch_size,stride;patch_size,stride;..." Example: "16,8;12,6;8,4"')
 parser.add_argument('--num_heads', type=int, default=8,
                     help='attention heads used only when cross_scale_mode=attention')
+parser.add_argument('--use_axis_grouped_features', type=int, default=0,
+                    help='pair each vfb_i/current_i channel and attend across six axes for robot classification')
 parser.add_argument('--cross_scale_mode', type=str, choices=['linear', 'attention'], default='attention',
                     help='cross-wavelet fusion: attention by default, or lightweight linear mixing')
 parser.add_argument('--patch_relation_mode', type=str, choices=['local_conv', 'none'], default='local_conv',
@@ -157,6 +159,8 @@ if args.task_name == 'classification' and args.data == 'fault':
 args.use_gpu = True if torch.cuda.is_available() and args.use_gpu else False
 dataset_tag = Path(args.dataset_file).stem if args.dataset_file else None
 dataset_tag_part = '_df{}'.format(dataset_tag) if dataset_tag else ''
+if args.use_axis_grouped_features:
+    dataset_tag_part += '_axisgrouped'
 
 if args.use_gpu and args.use_multi_gpu:
     args.dvices = args.devices.replace(' ', '')

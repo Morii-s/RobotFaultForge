@@ -150,6 +150,50 @@ class LocalPatchMixer(nn.Module):
         return x + self.residual_scale * self.dropout(local)
 
 
+class AxisGroupedFeatureMixer(nn.Module):
+    """Fuse each vfb/current axis pair, then model relations across axes."""
+
+    def __init__(self, d_model, num_heads=4, dropout=0.1):
+        super().__init__()
+        if d_model % num_heads != 0:
+            raise ValueError('axis-grouped feature width must be divisible by num_heads')
+        self.pair_fusion = nn.Sequential(
+            nn.Linear(d_model * 2, d_model),
+            nn.LayerNorm(d_model),
+            nn.GELU(),
+        )
+        self.attention_norm = nn.LayerNorm(d_model)
+        self.axis_attention = nn.MultiheadAttention(
+            d_model, num_heads=num_heads, dropout=dropout, batch_first=True
+        )
+        self.feedforward_norm = nn.LayerNorm(d_model)
+        self.feedforward = nn.Sequential(
+            nn.Linear(d_model, d_model * 2),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_model * 2, d_model),
+        )
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, channel_features):
+        # Input [B, 12, W, P, D] ordered as six vfb then six current channels.
+        batch, channels, wavelets, patches, width = channel_features.shape
+        if channels != 12:
+            raise ValueError('axis-grouped classifier features require 12 ordered channels')
+        paired = channel_features.reshape(batch, 2, 6, wavelets, patches, width)
+        paired = paired.permute(0, 3, 4, 2, 1, 5).reshape(
+            batch, wavelets, patches, 6, width * 2
+        )
+        axes = self.pair_fusion(paired)
+        axes = axes.reshape(batch * wavelets * patches, 6, width)
+        normalized = self.attention_norm(axes)
+        attended, _ = self.axis_attention(normalized, normalized, normalized)
+        axes = axes + self.dropout(attended)
+        axes = axes + self.feedforward(self.feedforward_norm(axes))
+        axes = axes.reshape(batch, wavelets, patches, 6, width).mean(dim=3).mean(dim=2)
+        return axes.reshape(batch, wavelets * width)
+
+
 class AdaptiveGranularityFusion(nn.Module):
     """Fuse candidate patch granularities with learned cross-granularity gates."""
 
@@ -196,6 +240,11 @@ class Model(nn.Module):
         self.m = configs.m
         self.d_model = configs.d_model
         self.enc_in = configs.enc_in
+        self.use_axis_grouped_features = bool(
+            getattr(configs, 'use_axis_grouped_features', 0)
+        )
+        if self.use_axis_grouped_features and configs.enc_in != 12:
+            raise ValueError('axis-grouped features require 12 ordered vfb/current channels')
         self.revin = RevIN(self.enc_in, eps=1e-5, affine = True, subtract_last = False)
 
         self.wavelet_embedding = WaveletEmbedding(
@@ -266,6 +315,17 @@ class Model(nn.Module):
         self.in_layer = nn.Linear(configs.patch_size, self.d_model)
         self.classifier = None
         self.num_class = getattr(configs, 'num_class', None)
+        if self.use_axis_grouped_features and self.task_name == 'classification':
+            axis_heads = min(getattr(configs, 'num_heads', 4), self.d_model)
+            while self.d_model % axis_heads != 0:
+                axis_heads -= 1
+            self.axis_grouped_mixer = AxisGroupedFeatureMixer(
+                self.d_model,
+                num_heads=axis_heads,
+                dropout=getattr(configs, 'dropout', 0.1),
+            )
+        else:
+            self.axis_grouped_mixer = None
 
         if self.task_name == 'long_term_forecast':
             self.out_layer = nn.Linear(int(self.d_model * (self.patch_num)), configs.pred_len)
@@ -283,9 +343,10 @@ class Model(nn.Module):
         return None
 
     def _build_classifier(self, num_class):
+        feature_multiplier = 2 if self.use_axis_grouped_features else 1
         return nn.Sequential(
-            nn.LayerNorm(self.d_model * (self.m + 1)),
-            nn.Linear(self.d_model * (self.m + 1), self.d_model),
+            nn.LayerNorm(self.d_model * (self.m + 1) * feature_multiplier),
+            nn.Linear(self.d_model * (self.m + 1) * feature_multiplier, self.d_model),
             nn.GELU(),
             nn.Dropout(getattr(self.configs, 'dropout', 0.1)),
             nn.Linear(self.d_model, num_class)
@@ -359,6 +420,13 @@ class Model(nn.Module):
         features = rearrange(pooled, 'bm w d -> bm (w d)')
         features = rearrange(features, '(b m) f -> b m f', b=B, m=M)
         features = features.mean(dim=1)  # [B, wavelet_levels * d_model]
+
+        if self.axis_grouped_mixer is not None:
+            channel_features = mlp_output.reshape(
+                B, M, wavelet_levels, mlp_output.shape[2], self.d_model
+            )
+            axis_features = self.axis_grouped_mixer(channel_features)
+            features = torch.cat((features, axis_features), dim=-1)
 
         if self.classifier is None:
             return features

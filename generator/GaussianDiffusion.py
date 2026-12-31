@@ -102,6 +102,8 @@ class GaussianDiffusion1D_cls_free(nn.Module):
         zero_channel_loss_weight = 0.,
         zero_channel_indices = None,
         zero_condition = None,
+        condition_channel_loss_labels = None,
+        condition_channel_loss_mask = None,
     ):
         super().__init__()
         # assert not (type(self) == GaussianDiffusion1D_cls_free and model.channels != model.out_dim)
@@ -116,6 +118,32 @@ class GaussianDiffusion1D_cls_free(nn.Module):
         self.zero_channel_loss_weight = float(zero_channel_loss_weight)
         self.zero_channel_indices = tuple(zero_channel_indices or ())
         self.zero_condition = tuple(zero_condition or ())
+        if condition_channel_loss_labels is None and self.zero_channel_indices and self.zero_condition:
+            condition_channel_loss_labels = [self.zero_condition]
+            legacy_mask = torch.zeros((1, channels), dtype=torch.bool)
+            legacy_mask[0, list(self.zero_channel_indices)] = True
+            condition_channel_loss_mask = legacy_mask
+        if condition_channel_loss_labels is None:
+            condition_channel_loss_labels = torch.empty((0, 0), dtype=torch.float32)
+            condition_channel_loss_mask = torch.empty((0, channels), dtype=torch.bool)
+        else:
+            condition_channel_loss_labels = torch.as_tensor(
+                condition_channel_loss_labels, dtype=torch.float32
+            )
+            condition_channel_loss_mask = torch.as_tensor(
+                condition_channel_loss_mask, dtype=torch.bool
+            )
+            condition_count = condition_channel_loss_labels.shape[0]
+            if condition_channel_loss_labels.ndim != 2:
+                raise ValueError('condition channel loss labels must have shape [K, condition_dim]')
+            if condition_channel_loss_mask.shape != (condition_count, channels):
+                raise ValueError('condition channel loss mask must have shape [K, channels]')
+        self.register_buffer(
+            'condition_channel_loss_labels', condition_channel_loss_labels, persistent=False
+        )
+        self.register_buffer(
+            'condition_channel_loss_mask', condition_channel_loss_mask, persistent=False
+        )
 
         assert objective in {'pred_noise', 'pred_x0', 'pred_v'}, 'objective must be either pred_noise (predict noise) or pred_x0 (predict image start) or pred_v (predict v [v-parameterization as defined in appendix D of progressive distillation paper, used in imagen-video successfully])'
 
@@ -392,21 +420,50 @@ class GaussianDiffusion1D_cls_free(nn.Module):
 
             if (
                 self.zero_channel_loss_weight > 0
-                and self.zero_channel_indices
-                and len(self.zero_condition) == classes.shape[-1]
+                and self.condition_channel_loss_labels.shape[0] > 0
             ):
-                condition = torch.tensor(
-                    self.zero_condition,
-                    device=classes.device,
-                    dtype=classes.dtype,
+                condition_matches = torch.isclose(
+                    classes[:, None, :],
+                    self.condition_channel_loss_labels[None, :, :],
+                ).all(dim=-1)
+                row_channel_mask = condition_matches.to(dtype=x.dtype) @ (
+                    self.condition_channel_loss_mask.to(dtype=x.dtype)
                 )
-                condition_mask = torch.isclose(classes, condition).all(dim=-1)
-                if condition_mask.any():
-                    predicted_zero = pred_x0[condition_mask][:, self.zero_channel_indices, :]
-                    target_zero = x_start[condition_mask][:, self.zero_channel_indices, :]
-                    total_loss = total_loss + self.zero_channel_loss_weight * F.smooth_l1_loss(
-                        predicted_zero, target_zero
+                row_channel_mask = row_channel_mask.to(dtype=torch.bool)
+                supervised_rows = row_channel_mask.any(dim=1)
+                if supervised_rows.any():
+                    conditional_model_out = self.model(
+                        x[supervised_rows],
+                        t[supervised_rows],
+                        classes[supervised_rows],
+                        cond_drop_prob=0.,
                     )
+                    if self.objective == 'pred_noise':
+                        conditional_pred_x0 = self.predict_start_from_noise(
+                            x[supervised_rows],
+                            t[supervised_rows],
+                            conditional_model_out,
+                        )
+                    elif self.objective == 'pred_x0':
+                        conditional_pred_x0 = conditional_model_out
+                    else:
+                        conditional_pred_x0 = self.predict_start_from_v(
+                            x[supervised_rows],
+                            t[supervised_rows],
+                            conditional_model_out,
+                        )
+
+                    target_x0 = x_start[supervised_rows]
+                    channel_mask = row_channel_mask[supervised_rows].unsqueeze(-1)
+                    channel_loss = F.smooth_l1_loss(
+                        conditional_pred_x0,
+                        target_x0,
+                        reduction='none',
+                    )
+                    channel_loss = (channel_loss * channel_mask).sum() / (
+                        channel_mask.sum() * x.shape[-1]
+                    ).clamp_min(1)
+                    total_loss = total_loss + self.zero_channel_loss_weight * channel_loss
 
         return total_loss
 

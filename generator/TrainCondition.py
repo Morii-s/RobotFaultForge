@@ -24,7 +24,7 @@ from GaussianDiffusion import GaussianDiffusion1D_cls_free,GradualWarmupSchedule
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
-from common.fault_data import inverse_scale_values
+from common.fault_data import detect_constant_condition_channels, inverse_scale_values
 
 
 def _effective_cond_scale(args):
@@ -45,11 +45,6 @@ def _condition_balanced_sampler(labels):
         replacement=True,
     )
 
-
-def _zero_channel_config(args):
-    if getattr(args, 'dataset', None) == 'robot_fault':
-        return (3, 9), (0.0, 0.0, 1.0, 1.0)
-    return (), ()
 
 def train(args, train_data, train_label):
     device = args.device
@@ -81,6 +76,7 @@ def train(args, train_data, train_label):
             use_minus_trend=bool(args.use_minus_trend),
             use_condition_adapter=bool(args.condition_adapter),
             use_discrete_condition_embedding=bool(args.discrete_condition_embedding),
+            use_axis_grouped_stem=bool(getattr(args, 'use_axis_grouped_stem', 0)),
         ).to(device)
     if args.model_name == 'dit': 
         net_model = DiT(input_size=args.input_size,hidden_size=128, num_heads=1).to(device) 
@@ -99,7 +95,17 @@ def train(args, train_data, train_label):
                                              warm_epoch=args.epoch // 10 + 1, after_scheduler=cosineScheduler)
     print(args.T)
     sampling_timesteps = args.T if args.sample_type == 'ddpm' else min(args.sampling_timesteps, args.T)
-    zero_channel_indices, zero_condition = _zero_channel_config(args)
+    condition_channel_loss = None
+    if getattr(args, 'dataset', None) == 'robot_fault':
+        condition_channel_loss = detect_constant_condition_channels(
+            train_data.detach().cpu().numpy(),
+            train_label.detach().cpu().numpy(),
+        )
+        if condition_channel_loss is not None:
+            print(
+                'constant channels by condition:',
+                condition_channel_loss['mask'].sum(axis=1).tolist(),
+            )
     trainer = GaussianDiffusion1D_cls_free(
         net_model,
         seq_length=args.window_size,
@@ -110,8 +116,12 @@ def train(args, train_data, train_label):
         ddim_sampling_eta=args.ddim_eta,
         x0_loss_weight=args.x0_loss_weight,
         zero_channel_loss_weight=args.zero_channel_loss_weight,
-        zero_channel_indices=zero_channel_indices,
-        zero_condition=zero_condition,
+        condition_channel_loss_labels=(
+            condition_channel_loss['labels'] if condition_channel_loss else None
+        ),
+        condition_channel_loss_mask=(
+            condition_channel_loss['mask'] if condition_channel_loss else None
+        ),
     ).to(device)
 
     # start training
@@ -160,6 +170,7 @@ def sample(args, train_label=None, scaler=None):
             use_minus_trend=bool(args.use_minus_trend),
             use_condition_adapter=bool(args.condition_adapter),
             use_discrete_condition_embedding=bool(args.discrete_condition_embedding),
+            use_axis_grouped_stem=bool(getattr(args, 'use_axis_grouped_stem', 0)),
             ).to(device)
         if args.model_name == 'DiffWave': 
             net_model = DiffWaveImputer(seq_length=args.window_size)
@@ -175,6 +186,20 @@ def sample(args, train_label=None, scaler=None):
         missing, unexpected = net_model.load_state_dict(ckpt, strict=False)
         adapter_keys = [key for key in missing if key.startswith('condition_adapter.')]
         discrete_keys = [key for key in missing if key.startswith('robot_condition_emb.')]
+        axis_stem_keys = [key for key in missing if key.startswith('axis_grouped_stem.')]
+        unexpected_axis_stem_keys = [
+            key for key in unexpected if key.startswith('axis_grouped_stem.')
+        ]
+        if bool(getattr(args, 'use_axis_grouped_stem', 0)) and axis_stem_keys:
+            raise ValueError(
+                'checkpoint does not contain the axis-grouped stem. Train with '
+                '--use_axis_grouped_stem 1 before sampling this architecture.'
+            )
+        if not bool(getattr(args, 'use_axis_grouped_stem', 0)) and unexpected_axis_stem_keys:
+            raise ValueError(
+                'checkpoint contains the axis-grouped stem. Sample with '
+                '--use_axis_grouped_stem 1 to match its training architecture.'
+            )
         if adapter_keys:
             net_model.use_condition_adapter = False
             print('old checkpoint detected, disabling untrained condition adapter')

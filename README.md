@@ -93,10 +93,20 @@ diffusion model.
 - The input is arranged as `[batch, channels, length]` with 12 channels and a
   default length of 48.
 - The model predicts diffusion noise with classifier-free condition dropout.
+- At inference, classifier-free guidance evaluates the conditioned branch with
+  condition dropout disabled and the unconditional branch with dropout set to
+  one. The constant-channel auxiliary loss also evaluates the conditioned
+  branch explicitly, so randomly dropped labels do not send that supervision
+  through the unconditional path.
 - A four dimensional file condition is embedded and injected into the U-Net
   residual blocks together with the diffusion time embedding.
 - The U-Net uses residual convolution blocks, downsampling, upsampling, and
   skip connections.
+- An optional axis-grouped stem pairs `vfb0` with `current0` through
+  `vfb5` with `current5`. A shared temporal encoder processes each pair, then
+  cross-axis attention mixes the six axis representations before they join the
+  original U-Net stem. Enable it with `USE_AXIS_GROUPED_STEM=1`. It is disabled
+  by default and requires the 12 input channels in that order.
 - `Adaptive_Spectral_Block_c` and `Adaptive_Spectral_Block_t` apply FFT based
   frequency processing. The channel branch forms channel-domain attention and
   the temporal branch forms time-domain attention. The temporal branch also
@@ -107,8 +117,11 @@ diffusion model.
   exposes `cond_drop_prob`, and `use_minus_trend` controls the frequency U-Net
   minus-trend block. If condition dropout is zero, CFG scale is forced to 1.
 - Robot training balances condition sampling, adds a condition-specific output
-  adapter, and applies auxiliary `x_start` and zero-channel losses. The latter
-  preserves the stopped fourth axis in the `2021_61.csv` condition.
+  adapter, and applies an auxiliary `x_start` loss. A separate constant-channel
+  `x_start` loss detects channels that are constant within each condition's
+  training windows and supervises their true values through the conditional
+  model path. Detection is per condition, so a channel that varies within a
+  condition remains learned from its observed values.
 - The seven known multi-hot conditions also use a discrete lookup embedding, so
   the model does not interpolate between unrelated fault combinations.
 - Training data stays on the CPU dataset. Only the current batch is moved to
@@ -204,6 +217,15 @@ The defaults use 48 step windows, stride 16, 50 epochs, DDIM sampling, and 50 sa
 STATE=sample SAMPLE_TYPE=ddim bash scripts/train_robot_fault_generator.sh
 ```
 
+To train or sample with the optional axis-grouped stem, use the same switch for
+both commands. The model and generated-data default paths include an
+`axisgrouped` suffix so the two architectures do not reuse each other's files.
+
+```bash
+USE_AXIS_GROUPED_STEM=1 STATE=train bash scripts/train_robot_fault_generator.sh
+USE_AXIS_GROUPED_STEM=1 STATE=sample bash scripts/train_robot_fault_generator.sh
+```
+
 The equivalent direct command is:
 
 ```bash
@@ -232,6 +254,16 @@ The defaults use 48 step windows, stride 16, a 64 dimensional model, four attent
 
 ```bash
 D_MODEL=32 N_HEADS=4 EPOCHS=50 bash scripts/train_robot_fault_classifier.sh
+```
+
+The classifier can optionally encode the six `vfb_i`/`current_i` sensor-axis
+pairs and attend across the six axes with `USE_AXIS_GROUPED_FEATURES=1`. The
+baseline remains the default. This setting changes the classifier architecture
+and gets a separate checkpoint path, so use the same value for training and
+evaluation.
+
+```bash
+USE_AXIS_GROUPED_FEATURES=1 bash scripts/train_robot_fault_classifier.sh
 ```
 
 If `GENERATED_PATH` points to a diffusion output `.npz`, the trained classifier evaluates those generated windows after the real CSV training finishes. The labels saved by the generator are used as evaluation targets. The classifier training split remains the original CSV data.

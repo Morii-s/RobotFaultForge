@@ -8,6 +8,8 @@ arg_parser = argparse.ArgumentParser(description='RANet Image classification')
 # model arch related
 arch_group = arg_parser.add_argument_group('arch', 'model architecture setting')
 arch_group.add_argument('--model_name', type=str, default='DiffUnet')
+arch_group.add_argument('--use_axis_grouped_stem', default=0, type=int,
+                        help='add paired vfb/current axis encoding and cross-axis attention for 12-channel robot data')
 
 # msdnet config
 arch_group.add_argument('--embedding', type=int, default=48)
@@ -40,7 +42,7 @@ optim_group.add_argument('--sample_type',default='ddim',choices=['ddim', 'ddpm']
 optim_group.add_argument('--sampling_timesteps',default=50,type=int)
 optim_group.add_argument('--ddim_eta', default=1.0, type=float,
                          help='noise scale used by DDIM sampling')
-optim_group.add_argument('--cond_scale', default=3.0, type=float,
+optim_group.add_argument('--cond_scale', default=2.0, type=float,
                          help='classifier-free guidance scale at sampling')
 optim_group.add_argument('--cond_drop_prob', default=0.2, type=float,
                          help='condition dropout probability during training')
@@ -57,7 +59,7 @@ optim_group.add_argument('--discrete_condition_embedding', default=1, type=int,
 optim_group.add_argument('--x0_loss_weight', default=0.1, type=float,
                          help='auxiliary denoised-signal loss weight')
 optim_group.add_argument('--zero_channel_loss_weight', default=0.2, type=float,
-                         help='loss weight for known zero channels in 2021_61')
+                         help='loss weight for condition-specific constant training channels')
 
 arg_parser.add_argument('--input_size',default=14,type=int)
 arg_parser.add_argument('--output_size',default=1,type=int)

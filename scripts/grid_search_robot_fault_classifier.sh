@@ -14,6 +14,11 @@ WINDOW_STRIDE="${WINDOW_STRIDE:-16}"
 NUM_WORKERS="${NUM_WORKERS:-0}"
 STOP_ON_ERROR="${STOP_ON_ERROR:-0}"
 DRY_RUN="${DRY_RUN:-0}"
+USE_AXIS_GROUPED_FEATURES="${USE_AXIS_GROUPED_FEATURES:-0}"
+ARCH_TAG=""
+if [[ "$USE_AXIS_GROUPED_FEATURES" == "1" ]]; then
+  ARCH_TAG="_axisgrouped"
+fi
 
 ALL_DATASETS=(
   normal.csv
@@ -96,7 +101,7 @@ configure_grid() {
 
 mkdir -p "$OUTPUT_ROOT"
 SUMMARY="$OUTPUT_ROOT/summary.csv"
-printf 'dataset_file,d_model,n_heads,wavelet_levels,learning_rate,status,log_dir,metric_line\n' > "$SUMMARY"
+printf 'dataset_file,axis_grouped_features,d_model,n_heads,wavelet_levels,learning_rate,status,log_dir,metric_line\n' > "$SUMMARY"
 
 for dataset in "${DATASETS[@]}"; do
   if [[ ! -f "$DATA_ROOT/$dataset" ]]; then
@@ -116,7 +121,7 @@ for dataset in "${DATASETS[@]}"; do
       for levels in "${wavelet_levels[@]}"; do
         for learning_rate in "${learning_rates[@]}"; do
           rate_tag="${learning_rate//./p}"
-          run_id="dm${d_model}_nh${heads}_m${levels}_lr${rate_tag}"
+          run_id="dm${d_model}_nh${heads}_m${levels}_lr${rate_tag}${ARCH_TAG}"
           run_dir="$OUTPUT_ROOT/$dataset_name/$run_id"
           checkpoint_dir="$run_dir/checkpoints"
           log_file="$run_dir/train.log"
@@ -124,8 +129,8 @@ for dataset in "${DATASETS[@]}"; do
 
           echo "[classifier-grid] $dataset $run_id"
           if [[ "$DRY_RUN" == "1" ]]; then
-            printf '%s,%s,%s,%s,%s,dry-run,%s,\n' \
-              "$dataset" "$d_model" "$heads" "$levels" "$learning_rate" "$run_dir" >> "$SUMMARY"
+            printf '%s,%s,%s,%s,%s,%s,dry-run,%s,\n' \
+              "$dataset" "$USE_AXIS_GROUPED_FEATURES" "$d_model" "$heads" "$levels" "$learning_rate" "$run_dir" >> "$SUMMARY"
             continue
           fi
 
@@ -142,6 +147,7 @@ for dataset in "${DATASETS[@]}"; do
              CHECKPOINTS="$checkpoint_dir" \
              DES="$dataset_name-$run_id" \
              NUM_WORKERS="$NUM_WORKERS" \
+             USE_AXIS_GROUPED_FEATURES="$USE_AXIS_GROUPED_FEATURES" \
              bash "$ROOT_DIR/scripts/train_robot_fault_classifier.sh" 2>&1 | tee "$log_file"; then
             status="ok"
           else
@@ -150,8 +156,8 @@ for dataset in "${DATASETS[@]}"; do
 
           metric_line="$(grep -E 'test .*metrics:' "$log_file" | tail -1 | tr '\n' ' ' || true)"
           metric_line="${metric_line//\"/\"\"}"
-          printf '%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
-            "$dataset" "$d_model" "$heads" "$levels" "$learning_rate" \
+          printf '%s,%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
+            "$dataset" "$USE_AXIS_GROUPED_FEATURES" "$d_model" "$heads" "$levels" "$learning_rate" \
             "$status" "$run_dir" "$metric_line" >> "$SUMMARY"
 
           if [[ "$status" == "failed" && "$STOP_ON_ERROR" == "1" ]]; then

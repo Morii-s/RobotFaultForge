@@ -292,6 +292,63 @@ class Attention(nn.Module):
         out = rearrange(out, 'b h n d -> b (h d) n')
         return self.to_out(out)
 
+
+class AxisGroupedStem(nn.Module):
+    """Encode each vfb/current motor-axis pair before cross-axis mixing."""
+
+    def __init__(self, dim, axis_count=6, num_heads=4):
+        super().__init__()
+        if dim % num_heads != 0:
+            raise ValueError('axis stem dim must be divisible by num_heads')
+
+        self.axis_count = axis_count
+        self.axis_encoder = nn.Sequential(
+            nn.Conv1d(2, dim, kernel_size=7, padding=3),
+            nn.GroupNorm(8, dim),
+            nn.SiLU(),
+        )
+        self.axis_embedding = nn.Parameter(torch.randn(1, axis_count, dim) * 0.02)
+        self.attention_norm = nn.LayerNorm(dim)
+        self.axis_attention = nn.MultiheadAttention(
+            dim, num_heads=num_heads, batch_first=True
+        )
+        self.feedforward_norm = nn.LayerNorm(dim)
+        self.feedforward = nn.Sequential(
+            nn.Linear(dim, dim * 2),
+            nn.GELU(),
+            nn.Linear(dim * 2, dim),
+        )
+        self.output_projection = nn.Linear(axis_count * dim, dim)
+
+    def forward(self, x):
+        batch, _, length = x.shape
+        paired_axes = x.reshape(batch, 2, self.axis_count, length)
+        paired_axes = paired_axes.permute(0, 2, 1, 3).reshape(
+            batch * self.axis_count, 2, length
+        )
+
+        axis_features = self.axis_encoder(paired_axes)
+        axis_features = axis_features.reshape(
+            batch, self.axis_count, axis_features.shape[1], length
+        )
+        axis_features = axis_features.permute(0, 3, 1, 2).reshape(
+            batch * length, self.axis_count, -1
+        )
+        axis_features = axis_features + self.axis_embedding
+
+        normalized = self.attention_norm(axis_features)
+        attended, _ = self.axis_attention(normalized, normalized, normalized)
+        axis_features = axis_features + attended
+        axis_features = axis_features + self.feedforward(
+            self.feedforward_norm(axis_features)
+        )
+
+        axis_features = axis_features.reshape(
+            batch, length, self.axis_count * axis_features.shape[-1]
+        )
+        return self.output_projection(axis_features).transpose(1, 2)
+
+
 # model
 
 class UNet1D_fre(nn.Module):
@@ -308,6 +365,7 @@ class UNet1D_fre(nn.Module):
         use_minus_trend = True,
         use_condition_adapter = True,
         use_discrete_condition_embedding = True,
+        use_axis_grouped_stem = False,
         resnet_block_groups = 8,
         learned_variance = False,
         learned_sinusoidal_cond = False,
@@ -322,6 +380,7 @@ class UNet1D_fre(nn.Module):
         self.use_minus_trend = bool(use_minus_trend)
         self.use_condition_adapter = bool(use_condition_adapter)
         self.use_discrete_condition_embedding = bool(use_discrete_condition_embedding)
+        self.use_axis_grouped_stem = bool(use_axis_grouped_stem)
 
         # determine dimensions
 
@@ -330,6 +389,12 @@ class UNet1D_fre(nn.Module):
 
         init_dim = default(init_dim, dim)
         self.init_conv = nn.Conv1d(input_channels, init_dim, 7, padding = 3)
+        if self.use_axis_grouped_stem:
+            if input_channels != 12:
+                raise ValueError('axis-grouped stem requires 12 ordered vfb/current channels')
+            self.axis_grouped_stem = AxisGroupedStem(init_dim)
+        else:
+            self.axis_grouped_stem = None
 
         dims = [init_dim, *map(lambda m: dim * m, dim_mults)]
         in_out = list(zip(dims[:-1], dims[1:]))
@@ -435,7 +500,8 @@ class UNet1D_fre(nn.Module):
         cond_scale = 1.,
         **kwargs
     ):
-        logits = self.forward(*args, **kwargs)
+        kwargs.pop('cond_drop_prob', None)
+        logits = self.forward(*args, cond_drop_prob=0., **kwargs)
 
         if cond_scale == 1:
             return logits
@@ -479,7 +545,10 @@ class UNet1D_fre(nn.Module):
 
         # unet
 
+        input_values = x
         x = self.init_conv(x)
+        if self.axis_grouped_stem is not None:
+            x = x + self.axis_grouped_stem(input_values)
         r = x.clone()
 
         t = self.time_mlp(time)

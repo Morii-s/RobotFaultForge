@@ -11,8 +11,13 @@ EPOCHS="${EPOCHS:-50}"
 WINDOW_SIZE="${WINDOW_SIZE:-48}"
 WINDOW_STRIDE="${WINDOW_STRIDE:-16}"
 SAMPLE_TYPE="${SAMPLE_TYPE:-ddim}"
+USE_AXIS_GROUPED_STEM="${USE_AXIS_GROUPED_STEM:-0}"
 STOP_ON_ERROR="${STOP_ON_ERROR:-0}"
 DRY_RUN="${DRY_RUN:-0}"
+ARCH_TAG=""
+if [[ "$USE_AXIS_GROUPED_STEM" == "1" ]]; then
+  ARCH_TAG="_axisgrouped"
+fi
 
 ALL_DATASETS=(
   normal.csv
@@ -94,7 +99,7 @@ configure_grid() {
 
 mkdir -p "$OUTPUT_ROOT"
 SUMMARY="$OUTPUT_ROOT/summary.csv"
-printf 'dataset_file,batch_size,learning_rate,diffusion_steps,sampling_timesteps,status,log_dir,metric_line\n' > "$SUMMARY"
+printf 'dataset_file,axis_grouped_stem,batch_size,learning_rate,diffusion_steps,sampling_timesteps,status,log_dir,metric_line\n' > "$SUMMARY"
 
 for dataset in "${DATASETS[@]}"; do
   if [[ ! -f "$DATA_ROOT/$dataset" ]]; then
@@ -114,7 +119,7 @@ for dataset in "${DATASETS[@]}"; do
       for diffusion_step in "${diffusion_steps[@]}"; do
         for sampling_step in "${sampling_timesteps[@]}"; do
           rate_tag="${learning_rate//./p}"
-          run_id="bs${batch_size}_lr${rate_tag}_T${diffusion_step}_st${sampling_step}"
+          run_id="bs${batch_size}_lr${rate_tag}_T${diffusion_step}_st${sampling_step}${ARCH_TAG}"
           run_dir="$OUTPUT_ROOT/$dataset_name/$run_id"
           model_path="$run_dir/model.pth"
           syndata_path="$run_dir/synthetic.npz"
@@ -123,8 +128,8 @@ for dataset in "${DATASETS[@]}"; do
 
           echo "[generator-grid] $dataset $run_id"
           if [[ "$DRY_RUN" == "1" ]]; then
-            printf '%s,%s,%s,%s,%s,dry-run,%s,\n' \
-              "$dataset" "$batch_size" "$learning_rate" "$diffusion_step" \
+            printf '%s,%s,%s,%s,%s,%s,dry-run,%s,\n' \
+              "$dataset" "$USE_AXIS_GROUPED_STEM" "$batch_size" "$learning_rate" "$diffusion_step" \
               "$sampling_step" "$run_dir" >> "$SUMMARY"
             continue
           fi
@@ -138,6 +143,7 @@ for dataset in "${DATASETS[@]}"; do
              LEARNING_RATE="$learning_rate" \
              DIFFUSION_STEPS="$diffusion_step" \
              SAMPLE_TYPE="$SAMPLE_TYPE" \
+             USE_AXIS_GROUPED_STEM="$USE_AXIS_GROUPED_STEM" \
              SAMPLING_TIMESTEPS="$sampling_step" \
              STATE="all" \
              MODEL_PATH="$model_path" \
@@ -150,8 +156,8 @@ for dataset in "${DATASETS[@]}"; do
 
           metric_line="$(grep -E 'Context_FID_score|CrossCorrel_Loss|discriminative' "$log_file" | tail -3 | tr '\n' ' ' || true)"
           metric_line="${metric_line//\"/\"\"}"
-          printf '%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
-            "$dataset" "$batch_size" "$learning_rate" "$diffusion_step" \
+          printf '%s,%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
+            "$dataset" "$USE_AXIS_GROUPED_STEM" "$batch_size" "$learning_rate" "$diffusion_step" \
             "$sampling_step" "$status" "$run_dir" "$metric_line" >> "$SUMMARY"
 
           if [[ "$status" == "failed" && "$STOP_ON_ERROR" == "1" ]]; then

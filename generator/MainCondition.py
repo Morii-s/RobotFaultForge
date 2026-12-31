@@ -109,14 +109,19 @@ if __name__ == '__main__':
     train_loop = 1
     torch_seed(3)
     weights_dir = Path(__file__).resolve().parent / 'weights'
+    architecture_suffix = (
+        '_axisgrouped' if bool(getattr(args, 'use_axis_grouped_stem', 0)) else ''
+    )
+    sample_architecture_suffix = architecture_suffix + ('_' if architecture_suffix else '')
     if args.model_path is None:
         args.model_path = str(weights_dir / (
-            args.model_name + '_' + args.dataset + '_' + str(args.window_size) + '.pth'
+            args.model_name + '_' + args.dataset + '_' + str(args.window_size) +
+            architecture_suffix + '.pth'
         ))
     if args.syndata_path is None:
         args.syndata_path = str(weights_dir / 'syn_data' / (
             'syn_' + args.dataset + '_' + args.model_name + '_' +
-            str(args.window_size) + args.sample_type + '.npz'
+            str(args.window_size) + sample_architecture_suffix + args.sample_type + '.npz'
         ))
 
     scaler = None

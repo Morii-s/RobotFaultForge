@@ -25,6 +25,7 @@ NUM_WORKERS="${NUM_WORKERS:-0}"
 CROSS_SCALE_MODE="${CROSS_SCALE_MODE:-attention}"
 PATCH_RELATION_MODE="${PATCH_RELATION_MODE:-local_conv}"
 GRANULARITY_MODE="${GRANULARITY_MODE:-adaptive}"
+USE_AXIS_GROUPED_FEATURES="${USE_AXIS_GROUPED_FEATURES:-0}"
 GENERATED_PATH="${GENERATED_PATH:-}"
 
 EXTRA_ARGS=()
@@ -64,5 +65,6 @@ exec "$PYTHON_BIN" classifier/run.py \
   --cross_scale_mode "$CROSS_SCALE_MODE" \
   --patch_relation_mode "$PATCH_RELATION_MODE" \
   --granularity_mode "$GRANULARITY_MODE" \
+  --use_axis_grouped_features "$USE_AXIS_GROUPED_FEATURES" \
   "${EXTRA_ARGS[@]}" \
   "$@"
